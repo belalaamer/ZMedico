@@ -17,7 +17,7 @@ import { useDataSync } from "@/lib/dataSync";
 import { usePatientSearch } from "@/hooks/usePatientSearch";
 import { PATIENT_PICKER_LIMIT, patientPickerCopy, pickedPatientLabel, type PatientOption } from "@/lib/patientSearch";
 import { localDateOnly } from "@/lib/localDate";
-import { buildPaymentRow, isWalletShortfall } from "@/lib/collectPayment";
+import { buildPaymentRow, collectionRefusal, isWalletShortfall } from "@/lib/collectPayment";
 
 type Method = "cash" | "card" | "bank_transfer" | "insurance" | "wallet";
 
@@ -158,24 +158,6 @@ export function RecordPaymentDialog({
   // appear on the next keystroke; re-running the current query is enough.
   useDataSync(["patients"], () => { if (!patientId) patientSearch.reload(); });
 
-  const collectionRefusal = (message: string | null | undefined) => {
-    const raw = message ?? "";
-    if (/No open cash shift/i.test(raw)) {
-      return lang === "ar"
-        ? "لا توجد وردية درج مفتوحة. افتح وردية قبل تحصيل النقد."
-        : "No open drawer shift. Open a shift before collecting cash.";
-    }
-    if (/No active .*payment route/i.test(raw)) {
-      return lang === "ar"
-        ? "لا يوجد مسار تحصيل مفعّل لهذه الطريقة. راجع إعدادات الخزينة."
-        : "No active payment route for this method. Check the treasury configuration.";
-    }
-    if (/Authentication session is no longer active/i.test(raw)) {
-      return lang === "ar" ? "انتهت الجلسة. سجّل الدخول مرة أخرى." : "Your session has ended. Sign in again.";
-    }
-    return raw || (lang === "ar" ? "تعذّر التحصيل" : "Could not collect the payment");
-  };
-
   const save = async () => {
     if (submittingRef.current) return;
     submittingRef.current = true;
@@ -205,8 +187,18 @@ export function RecordPaymentDialog({
     }
     const walletInvolved = isTopup || method === "wallet" || (split && method2 === "wallet");
     if (!currentBranchId) { toast.error(t("selectBranch")); submittingRef.current = false; return; }
-    if (!walletInvolved && !collectionMode) {
+    if ((!walletInvolved || (isTopup && method === "cash")) && !collectionMode) {
       toast.error(collectionModeError ?? (lang === "ar" ? "تعذّر تحديد مسار التحصيل" : "Could not determine the collection path"));
+      submittingRef.current = false;
+      return;
+    }
+    // Cash wallet top-ups write directly to payments (routed to Clinic Safe,
+    // bypassing drawer custody). Refuse them on an activated drawer custodian so
+    // physical cash cannot bypass the drawer.
+    if (collectionMode === "drawer" && isTopup && method === "cash") {
+      toast.error(lang === "ar"
+        ? "شحن المحفظة نقدًا غير مدعوم على مسار درج العهدة. استخدم البطاقة أو التحويل البنكي."
+        : "Cash wallet top-ups are not supported on a drawer custody route. Use card or bank transfer instead.");
       submittingRef.current = false;
       return;
     }
@@ -262,7 +254,7 @@ export function RecordPaymentDialog({
           // A missing shift or missing route is a refusal, not an invitation
           // to write around the contract. Keep the key so a genuine retry can
           // replay a committed batch instead of posting a second one.
-          toast.error(collectionRefusal(error.message));
+          toast.error(collectionRefusal(error.message, lang));
           return;
         }
         collectionKeyRef.current = null;

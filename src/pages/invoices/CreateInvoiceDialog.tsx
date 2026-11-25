@@ -28,7 +28,7 @@ import {
 } from "@/lib/patientSearch";
 import { doctorDisplayName } from "@/lib/doctorName";
 import { rowsWritten } from "@/lib/writeOutcome";
-import { buildPaymentRow, type PaymentMethod } from "@/lib/collectPayment";
+import { buildPaymentRow, collectionRefusal, type PaymentMethod } from "@/lib/collectPayment";
 import { localDateOnly } from "@/lib/localDate";
 
 type Item = {
@@ -84,6 +84,8 @@ export function CreateInvoiceDialog({
   const [collectMethod, setCollectMethod] = useState<PaymentMethod>("cash");
   const [collectRef, setCollectRef] = useState("");
   const [collectWalletBalance, setCollectWalletBalance] = useState<number | null>(null);
+  const [collectionMode, setCollectionMode] = useState<"drawer" | "legacy" | null>(null);
+  const [collectionModeFailed, setCollectionModeFailed] = useState(false);
   const collectAmountEdited = useRef(false);
   // Progressive disclosure: hide insurance, coupon, and tax behind an
   // "Advanced options" section. Auto-expand if any advanced value is in use.
@@ -97,8 +99,35 @@ export function CreateInvoiceDialog({
   useEffect(() => {
     if (open) return;
     setCollectNow(false); setCollectAmount(0); setCollectMethod("cash"); setCollectRef("");
-    setCollectWalletBalance(null); collectAmountEdited.current = false;
+    setCollectWalletBalance(null); setCollectionMode(null); setCollectionModeFailed(false);
+    collectAmountEdited.current = false;
   }, [open]);
+
+  useEffect(() => {
+    if (!open || !branchSelectionReady || !currentBranchId || typeof (supabase as any).rpc !== "function") {
+      setCollectionMode(null);
+      setCollectionModeFailed(false);
+      return;
+    }
+    let active = true;
+    setCollectionMode(null);
+    setCollectionModeFailed(false);
+    void Promise.resolve(
+      (supabase as any).rpc("fn_treasury_collection_mode", { _branch_id: currentBranchId }),
+    )
+      .then((res: any) => {
+        if (!active) return;
+        if (res?.error) {
+          setCollectionModeFailed(true);
+          return;
+        }
+        setCollectionMode(res?.data === "drawer" ? "drawer" : "legacy");
+      })
+      .catch(() => {
+        if (active) setCollectionModeFailed(true);
+      });
+    return () => { active = false; };
+  }, [open, branchSelectionReady, currentBranchId]);
 
   // C4: the invoice is issued to whoever the desk can find. This searched the
   // branch's newest 500 patients and filtered the rest in the browser, so a
@@ -367,11 +396,27 @@ export function CreateInvoiceDialog({
     if (items.length === 0 || items.every((it) => !it.description_en)) { toast.error(t("addAtLeastOneItem")); submittingRef.current = false; return; }
     const collectAmountValue = +(Number(collectAmount) || 0).toFixed(2);
     const willCollect = collectNow && status === "pending";
+    let resolvedCollectionMode = collectionMode;
     if (willCollect) {
       if (collectAmountValue <= 0) { toast.error(t("amountRequired")); submittingRef.current = false; return; }
       if (collectMethod === "wallet") {
         if (collectWalletBalance === null) { toast.error(t("walletBalanceLoading")); submittingRef.current = false; return; }
         if (collectAmountValue > collectWalletBalance + 0.009) { toast.error(t("walletInsufficient")); submittingRef.current = false; return; }
+      } else if (typeof (supabase as any).rpc === "function") {
+        if (!resolvedCollectionMode && !collectionModeFailed) {
+          const modeRes = await (supabase as any).rpc("fn_treasury_collection_mode", { _branch_id: currentBranchId });
+          if (modeRes?.error) {
+            toast.error(lang === "ar" ? "تعذّر تحديد مسار التحصيل" : "Could not determine the collection path");
+            submittingRef.current = false;
+            return;
+          }
+          resolvedCollectionMode = modeRes?.data === "drawer" ? "drawer" : "legacy";
+          setCollectionMode(resolvedCollectionMode);
+        } else if (collectionModeFailed) {
+          toast.error(lang === "ar" ? "تعذّر تحديد مسار التحصيل" : "Could not determine the collection path");
+          submittingRef.current = false;
+          return;
+        }
       }
     }
     setSaving(true);
@@ -512,19 +557,47 @@ export function CreateInvoiceDialog({
     // leaves the invoice standing -- reporting that as one red toast, or as a
     // success, would hide money the desk still has to take.
     let paymentFailed = false;
+    let paymentFailureCopy: string | null = null;
     if (willCollect) {
-      const { error: paymentError } = await supabase.from("payments").insert([buildPaymentRow({
-        patientId,
-        invoiceId: inv.id,
-        branchId: currentBranchId,
-        date,
-        amount: collectAmountValue,
-        method: collectMethod,
-        reference: collectRef,
-        receivedBy: user?.id ?? null,
-      })] as any);
-      if (paymentError) paymentFailed = true;
-      else notifyDataChange("payments");
+      if (collectMethod !== "wallet" && resolvedCollectionMode === "drawer") {
+        const { error: paymentError } = await (supabase as any).rpc("fn_treasury_payment_collect", {
+          _branch_id: currentBranchId,
+          _patient_id: patientId,
+          _invoice_id: inv.id,
+          _splits: [
+            {
+              amount: collectAmountValue,
+              payment_method: collectMethod,
+              reference_number: collectRef || null,
+              notes: null,
+            },
+          ],
+          _idempotency_key: crypto.randomUUID(),
+          _request_id: crypto.randomUUID(),
+          _payment_date: date,
+          _shift_id: null,
+          _notes: null,
+        });
+        if (paymentError) {
+          paymentFailed = true;
+          paymentFailureCopy = collectionRefusal(paymentError.message, lang);
+        } else {
+          notifyDataChange("payments");
+        }
+      } else {
+        const { error: paymentError } = await supabase.from("payments").insert([buildPaymentRow({
+          patientId,
+          invoiceId: inv.id,
+          branchId: currentBranchId,
+          date,
+          amount: collectAmountValue,
+          method: collectMethod,
+          reference: collectRef,
+          receivedBy: user?.id ?? null,
+        })] as any);
+        if (paymentError) paymentFailed = true;
+        else notifyDataChange("payments");
+      }
     }
 
     setSaving(false);
@@ -539,7 +612,7 @@ export function CreateInvoiceDialog({
           : `${t("invoice")} ${num}`,
       );
     }
-    if (paymentFailed) toast.error(t("paymentNotRecorded"));
+    if (paymentFailed) toast.error(paymentFailureCopy ?? t("paymentNotRecorded"));
     setItems([{ item_type: "service", description_en: "", description_ar: "", quantity: 1, unit_price: 0 }]);
     setCollectNow(false); setCollectRef(""); setCollectMethod("cash"); setCollectWalletBalance(null);
     collectAmountEdited.current = false;

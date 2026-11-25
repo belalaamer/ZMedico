@@ -231,4 +231,80 @@ describe("collecting money on the invoice screen", () => {
     await waitFor(() => expect(mocks.toastInfo).toHaveBeenCalledWith("draftSavedNoPayment"));
     expect(mocks.inserts.some((i) => i.table === "payments")).toBe(false);
   });
+
+  it("routes non-wallet collection through fn_treasury_payment_collect in drawer mode", async () => {
+    mocks.rpc.mockImplementation(async (fn: string) => {
+      if (fn === "fn_treasury_collection_mode") return { data: "drawer", error: null };
+      if (fn === "fn_treasury_payment_collect") return { data: { payment_ids: ["pay-1"] }, error: null };
+      return { data: [], error: null };
+    });
+    const { onSaved, primary } = setup();
+    fireEvent.change(amountInput(), { target: { value: "200" } });
+    fireEvent.change(strip().getAllByRole("textbox")[1], { target: { value: "CASH-1" } });
+    fireEvent.click(primary());
+
+    await waitFor(() => expect(onSaved).toHaveBeenCalledWith("inv-1"));
+    expect(mocks.inserts.map((i) => i.table)).toEqual(["invoices", "invoice_items"]);
+    expect(mocks.rpc).toHaveBeenCalledWith(
+      "fn_treasury_payment_collect",
+      expect.objectContaining({
+        _branch_id: "branch-1",
+        _patient_id: "pat-1",
+        _invoice_id: "inv-1",
+        _splits: [{ amount: 200, payment_method: "cash", reference_number: "CASH-1", notes: null }],
+        _shift_id: null,
+      }),
+    );
+    expect(mocks.notifyDataChange).toHaveBeenCalledWith("payments");
+  });
+
+  it("shows the shift refusal and never falls back to direct insert when drawer collection is refused", async () => {
+    mocks.rpc.mockImplementation(async (fn: string) => {
+      if (fn === "fn_treasury_collection_mode") return { data: "drawer", error: null };
+      if (fn === "fn_treasury_payment_collect") {
+        return { data: null, error: { code: "55000", message: "No open cash shift for this cashier" } };
+      }
+      return { data: [], error: null };
+    });
+    const { primary } = setup();
+    fireEvent.change(amountInput(), { target: { value: "120" } });
+    fireEvent.click(primary());
+
+    await waitFor(() =>
+      expect(mocks.toastError).toHaveBeenCalledWith("No open drawer shift. Open a shift before collecting cash."),
+    );
+    expect(mocks.toastSuccess).toHaveBeenCalledWith("invoice INV-0001");
+    expect(mocks.inserts.some((i) => i.table === "payments")).toBe(false);
+    expect(mocks.notifyDataChange).not.toHaveBeenCalledWith("payments");
+  });
+
+  it("aborts before creating an invoice when collection mode cannot be determined", async () => {
+    mocks.rpc.mockImplementation(async (fn: string) => {
+      if (fn === "fn_treasury_collection_mode") return { data: null, error: { message: "network timeout" } };
+      return { data: [], error: null };
+    });
+    const { onSaved, primary } = setup();
+    fireEvent.change(amountInput(), { target: { value: "100" } });
+    fireEvent.click(primary());
+
+    await waitFor(() => expect(mocks.toastError).toHaveBeenCalledWith("Could not determine the collection path"));
+    expect(mocks.inserts).toHaveLength(0);
+    expect(onSaved).not.toHaveBeenCalled();
+  });
+
+  it("keeps wallet collection on the wallet ledger path even when branch mode is drawer", async () => {
+    mocks.rpc.mockImplementation(async (fn: string) => {
+      if (fn === "fn_treasury_collection_mode") return { data: "drawer", error: null };
+      return { data: [], error: null };
+    });
+    const { onSaved, primary } = setup();
+    fireEvent.change(strip().getByRole("combobox"), { target: { value: "wallet" } });
+    await waitFor(() => expect(strip().getByText(/walletBalanceLabel/)).toBeInTheDocument());
+    fireEvent.change(amountInput(), { target: { value: "50" } });
+    fireEvent.click(primary());
+
+    await waitFor(() => expect(onSaved).toHaveBeenCalledWith("inv-1"));
+    expect(mocks.inserts.some((i) => i.table === "payments")).toBe(true);
+    expect(mocks.rpc).not.toHaveBeenCalledWith("fn_treasury_payment_collect", expect.anything());
+  });
 });

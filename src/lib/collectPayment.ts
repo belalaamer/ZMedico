@@ -46,3 +46,36 @@ export function isWalletShortfall(error: { code?: string; message?: string; deta
     (raw.includes("balance") && (raw.includes("check") || raw.includes("negative") || raw.includes(">= 0") || raw.includes(">=0")))
   );
 }
+
+// Drawer-mode collection RPCs raise explicit SQL refusals (missing open shift,
+// missing route, non-custodian, overpayment, stale auth). Sharing this mapper
+// keeps RecordPaymentDialog and CreateInvoiceDialog aligned on actionable copy
+// without leaking raw database messages into toasts.
+export function collectionRefusal(message: string | null | undefined, lang: string): string {
+  const raw = message ?? "";
+  const ar = lang === "ar";
+  if (/No open cash shift/i.test(raw)) {
+    return ar
+      ? "لا توجد وردية درج مفتوحة. افتح وردية قبل تحصيل النقد."
+      : "No open drawer shift. Open a shift before collecting cash.";
+  }
+  if (/No active .*payment route/i.test(raw)) {
+    return ar
+      ? "لا يوجد مسار تحصيل مفعّل لهذه الطريقة. راجع إعدادات الخزينة."
+      : "No active payment route for this method. Check the treasury configuration.";
+  }
+  if (/Only the assigned (drawer|shift) custodian/i.test(raw)) {
+    return ar
+      ? "التحصيل على هذه الوردية مقتصر على أمين العهدة المعيّن فقط."
+      : "Only the assigned shift custodian can collect into this shift.";
+  }
+  if (/Overpayment blocked/i.test(raw)) {
+    return ar
+      ? "المبلغ المدفوع يتجاوز الرصيد المتبقي على الفاتورة."
+      : "Payment amount exceeds the remaining invoice balance.";
+  }
+  if (/Authentication session is no longer active/i.test(raw)) {
+    return ar ? "انتهت الجلسة. سجّل الدخول مرة أخرى." : "Your session has ended. Sign in again.";
+  }
+  return raw || (ar ? "تعذّر التحصيل" : "Could not collect the payment");
+}

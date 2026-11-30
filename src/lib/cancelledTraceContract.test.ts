@@ -129,12 +129,14 @@ describe("cancelled-trace read contract (batch 2)", () => {
     // these trees. A new read has to appear as a constrained one, not by lifting
     // the numbers below.
     // Frozen census: batch 2 measured every invoices/doctor_commissions builder
-    // chain in these trees — 32 chains, of which 26 are reads (19 invoices + 7
-    // commissions). 24 of those constrain `status`, resolve rows by id, or read
-    // only payroll-attached commissions; the 2 left are the supervisory
+    // chain in these trees. The atomic invoice cutover removed CreateInvoiceDialog's
+    // two direct invoice write chains: the RPC now owns the header/line/coupon
+    // writes behind one request identity. Reads are unchanged at 26 (19 invoices
+    // + 7 commissions). 24 of those constrain `status`, resolve rows by id, or
+    // read only payroll-attached commissions; the 2 left are the supervisory
     // allow-list below. A new read must appear as a constrained one, not by
     // lifting these numbers.
-    expect(all.length).toBe(32);
+    expect(all.length).toBe(30);
     expect(all.filter(isRead).length).toBe(26);
     expect(all.filter((r) => isRead(r) && r.table === "doctor_commissions").length).toBe(7);
     expect(all.filter((r) => isRead(r) && !unconstrained(r)).length).toBe(24);

@@ -34,17 +34,13 @@ export function buildPaymentRow(input: {
   return row;
 }
 
-// A wallet spend that passes the on-screen check can still lose to the balance
-// row at insert time. The balance CHECK surfaces as SQLSTATE 23514, which says
-// "a constraint failed" without saying whose money it was -- so the copy here is
-// what turns a generic rejection back into "insufficient wallet balance".
+// A wallet spend can still lose to the balance check at insert time. SQLSTATE
+// 23514 alone is not evidence of a shortfall: other invoice and payment checks
+// share it, so only the wallet RPC's explicit message gets this copy.
 export function isWalletShortfall(error: { code?: string; message?: string; details?: string; hint?: string }): boolean {
-  const raw = `${error.message ?? ""} ${(error as { details?: string }).details ?? ""} ${(error as { hint?: string }).hint ?? ""}`.toLowerCase();
-  return (
-    error.code === "23514" ||
-    raw.includes("insufficient") ||
-    (raw.includes("balance") && (raw.includes("check") || raw.includes("negative") || raw.includes(">= 0") || raw.includes(">=0")))
-  );
+  const raw = `${error.message ?? ""} ${error.details ?? ""} ${error.hint ?? ""}`.toLowerCase();
+  return raw.includes("insufficient wallet balance")
+    || (raw.includes("wallet") && raw.includes("insufficient"));
 }
 
 // Drawer-mode collection RPCs raise explicit SQL refusals (missing open shift,

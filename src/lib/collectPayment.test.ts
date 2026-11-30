@@ -52,15 +52,17 @@ describe("the one sanctioned payments-row shape", () => {
 
 describe("wallet shortfall detection", () => {
   it.each([
-    [{ code: "23514" }, "the CHECK-violation SQLSTATE"],
+    [{ message: "Insufficient wallet balance: have 20, need 50" }, "the wallet RPC refusal"],
     [{ message: "Wallet balance is insufficient" }, "the plain wording"],
-    [{ details: "new row violates check constraint for payments_balance_check (balance >= 0)" }, "the constraint detail"],
   ])("recognises %s", (error, why) => {
     expect(isWalletShortfall(error)).toBe(true);
     expect(why).toBeTruthy();
   });
 
-  it("does not call an unrelated rejection a shortfall", () => {
+  it("does not call an unrelated CHECK rejection a shortfall", () => {
+    expect(isWalletShortfall({ code: "23514" })).toBe(false);
+    expect(isWalletShortfall({ code: "23514", message: "invoice total check failed" })).toBe(false);
+    expect(isWalletShortfall({ details: "new row violates check constraint for payments_balance_check (balance >= 0)" })).toBe(false);
     expect(isWalletShortfall({ code: "23503", message: "invoice_id foreign key" })).toBe(false);
     expect(isWalletShortfall({})).toBe(false);
   });

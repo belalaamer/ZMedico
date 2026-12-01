@@ -143,6 +143,14 @@ export default function PatientsPage() {
     setDuplicateHint(null);
     setAutoCreatePortalCredentials(false);
   };
+
+  // The mobile FAB opens this dialog with setOpen(true) directly, bypassing the
+  // Dialog trigger's onOpenChange; reset on the open edge so every entry point
+  // starts empty.
+  useEffect(() => {
+    if (open) resetPatientForm();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
   useEffect(() => {
     if (form.phone2 || form.dob || form.gender || form.blood_type || form.address || form.notes || form.referred_by_patient_id) {
       setShowDetails(true);

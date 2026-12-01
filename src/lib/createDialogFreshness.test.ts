@@ -15,9 +15,10 @@ describe("create dialogs start fresh after an abandoned entry", () => {
     expect(invoice).toContain('setItems([{ item_type: "service", description_en: ""');
   });
 
-  it("clears the patient registration form when the dialog opens", () => {
+  it("clears the patient registration form on every open path", () => {
     expect(patients).toContain("const resetPatientForm = () => {");
     expect(patients).toContain("if (o) resetPatientForm();");
+    expect(patients).toContain("if (open) resetPatientForm();");
   });
 
   it("keeps the payment dialog reset on every open", () => {

@@ -12,6 +12,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { useI18n } from "@/contexts/I18nContext";
 import { useAuth } from "@/contexts/AuthContext";
 import { useAuthorization } from "@/lib/authz/useAuthorization";
+import { deskFailure } from "@/lib/deskFailure";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
 import { CreateInvoiceDialog } from "@/pages/invoices/CreateInvoiceDialog";
@@ -167,7 +168,11 @@ export default function AppointmentDetailPage() {
     });
     setDeleting(false);
     if (error) {
-      toast.error(error.message ?? (lang === "ar" ? "تعذر حذف الموعد" : "Could not delete the appointment"));
+      toast.error(deskFailure(
+        error,
+        lang,
+        lang === "ar" ? "تعذر حذف الموعد" : "Could not delete the appointment",
+      ).title);
       return;
     }
     setDeleteOpen(false);

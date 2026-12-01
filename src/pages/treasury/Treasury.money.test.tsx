@@ -1,4 +1,4 @@
-import { act, cleanup, render, waitFor } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ReactNode } from "react";
 import { MemoryRouter } from "react-router-dom";
@@ -102,5 +102,34 @@ describe("treasury money truthfulness", () => {
     await waitFor(() => expect(container.textContent).toContain(formatMoney(15, "en", "USD")));
     expect(container.textContent).not.toContain(formatMoney(5, "en", "EGP"));
     expect(container.textContent).not.toContain(formatMoney(15, "en", "EGP"));
+  });
+
+  it("does not count an internal transfer as today's income or expense", async () => {
+    mocks.treasury = [treasuryRow("safe", "EGP", 1000), treasuryRow("drawer", "EGP", 0)];
+    mocks.today = [
+      txRow("pay", "drawer", 200, 200),
+      { ...txRow("out", "drawer", 1000, 0), transaction_type: "expense", reference_type: "transfer" },
+      { ...txRow("in", "safe", 1000, 2000), transaction_type: "income", reference_type: "transfer" },
+    ];
+    await openPage();
+    const incomeCard = screen.getByText("todayIncome").parentElement?.parentElement;
+    const expenseCard = screen.getByText("todayExpenses").parentElement?.parentElement;
+    await waitFor(() => expect(incomeCard?.textContent).toContain(formatMoney(200, "en", "EGP")));
+    expect(incomeCard?.textContent).not.toContain(formatMoney(1200, "en", "EGP"));
+    expect(expenseCard?.textContent).toContain(formatMoney(0, "en", "EGP"));
+    expect(expenseCard?.textContent).not.toContain(formatMoney(1000, "en", "EGP"));
+  });
+
+  it("labels a settlement leg as a transfer, not income or expense", async () => {
+    mocks.treasury = [treasuryRow("drawer", "EGP", 0)];
+    mocks.ledger = [{
+      ...txRow("out", "drawer", 1000, 0),
+      transaction_type: "expense",
+      reference_type: "transfer",
+      description_en: "Transfer to Clinic Safe — Shift settlement",
+    }];
+    await openPage();
+    await waitFor(() => expect(screen.getByText("transfer")).toBeInTheDocument());
+    expect(screen.queryByText("expense")).toBeNull();
   });
 });

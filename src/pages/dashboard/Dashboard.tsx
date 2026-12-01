@@ -280,7 +280,10 @@ export default function Dashboard() {
           .in("treasury_id", trIds)
           .gte("created_at", start.toISOString())
           .lte("created_at", end.toISOString());
-        const visible = dropReversedPairs((tt ?? []) as any[]);
+        // Internal transfers are cash moving between our own tills, not branch
+        // revenue or expense; their income/expense legs must not be summed here.
+        const visible = dropReversedPairs((tt ?? []) as any[])
+          .filter((r) => r.reference_type !== "transfer");
         tIn  = visible.filter((r) => r.transaction_type === "income").reduce((s, r) => s + Number(r.amount || 0), 0);
         tOut = visible.filter((r) => r.transaction_type === "expense").reduce((s, r) => s + Number(r.amount || 0), 0);
       }

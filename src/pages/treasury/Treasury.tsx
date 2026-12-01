@@ -119,6 +119,9 @@ export default function Treasury() {
       const inc: MoneyByCurrency = {};
       const exp: MoneyByCurrency = {};
       for (const r of ttVisible as any[]) {
+        // Internal transfers move cash between our own tills. Counting both
+        // legs here turns a settlement into today's income and expense.
+        if (r.reference_type === "transfer") continue;
         const currency = currencyOfTreasury.get(r.treasury_id) ?? "EGP";
         if (r.transaction_type === "income") addMoney(inc, currency, Number(r.amount));
         else if (r.transaction_type === "expense") addMoney(exp, currency, Number(r.amount));
@@ -336,19 +339,19 @@ export default function Treasury() {
             <div className="divide-y divide-border max-h-[480px] overflow-y-auto">
               {txs.map((x) => {
                 const isInc = x.transaction_type === "income";
-                const isTrf = x.transaction_type === "transfer";
+                const isTrf = x.reference_type === "transfer" || x.transaction_type === "transfer";
                 const currency = currencyById.get(x.treasury_id) ?? defaultCurrency;
                 return (
                   <div key={x.id} className="flex items-center gap-3 p-3 text-sm">
-                    <Badge variant="outline" className={isInc ? "status-completed" : isTrf ? "status-progress" : "status-departed"}>
-                      {enumCopy(TREASURY_TX_TYPE_KEY, x.transaction_type, t)}
+                    <Badge variant="outline" className={isTrf ? "status-progress" : isInc ? "status-completed" : "status-departed"}>
+                      {enumCopy(TREASURY_TX_TYPE_KEY, isTrf ? "transfer" : x.transaction_type, t)}
                     </Badge>
                     <div className="flex-1 min-w-0">
                       <div className="font-medium truncate">{lang === "ar" ? (x.description_ar || x.description_en) : x.description_en}</div>
                       <div className="text-xs text-muted-foreground">{formatDateTime(x.created_at, lang)}</div>
                     </div>
                     <div className="text-end">
-                      <div className={`font-semibold tabular-nums ${isInc ? "text-success" : "text-destructive"}`}>
+                      <div className={`font-semibold tabular-nums ${isTrf ? "text-muted-foreground" : isInc ? "text-success" : "text-destructive"}`}>
                         {isInc ? "+" : "-"} {formatMoney(x.amount, lang, currency)}
                       </div>
                       <div className="text-[11px] text-muted-foreground tabular-nums">{t("balanceAfter")}: {formatMoney(x.balance_after, lang, currency)}</div>

@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
   toastError: vi.fn(),
   toastSuccess: vi.fn(),
   can: vi.fn((_key: string) => true),
+  holdsAnyRole: vi.fn((_role: string) => false),
 }));
 
 vi.mock("@/integrations/supabase/client", () => ({ supabase: { rpc: mocks.rpc, from: mocks.from } }));
@@ -19,7 +20,12 @@ vi.mock("@/contexts/BranchContext", () => ({
 }));
 vi.mock("@/lib/dataSync", () => ({ useDataSync: () => undefined }));
 vi.mock("sonner", () => ({ toast: { error: mocks.toastError, success: mocks.toastSuccess } }));
-vi.mock("@/lib/authz/useAuthorization", () => ({ useAuthorization: () => ({ authz: { can: mocks.can }, loading: false }) }));
+vi.mock("@/lib/authz/useAuthorization", () => ({
+  useAuthorization: () => ({
+    authz: { can: mocks.can, holdsAnyRole: mocks.holdsAnyRole },
+    loading: false,
+  }),
+}));
 // Radix Select cannot be opened in jsdom; this is the same stub
 // TransferDialog.test.tsx uses, so the handover choice is a plain option list.
 vi.mock("@/components/ui/select", () => ({
@@ -104,7 +110,10 @@ async function mountDesk() {
   await act(async () => {
     await Promise.resolve();
   });
-  await waitFor(() => expect(mocks.rpc).toHaveBeenCalledWith("fn_treasury_shift_state_v2", { _branch_id: "branch-1" }));
+  await waitFor(() => expect(mocks.rpc).toHaveBeenCalledWith("fn_treasury_shift_state_v2", {
+    _branch_id: "branch-1",
+    _only_mine: true,
+  }));
   return view;
 }
 
@@ -145,6 +154,38 @@ describe("the shift desk writes nothing but through the shift RPCs", () => {
     // authenticated holds no table privilege on treasury_shifts at all, so a
     // `from(...)` here is a request the server answers with 42501.
     expect(mocks.from).not.toHaveBeenCalled();
+  });
+
+  it("asks the server to scope the desk to the caller's own custody", async () => {
+    state.rows = [openRow()];
+    await mountDesk();
+    await waitFor(() => expect(mocks.rpc).toHaveBeenCalledWith("fn_treasury_shift_state_v2", {
+      _branch_id: "branch-1",
+      _only_mine: true,
+    }));
+  });
+
+  it("names the missing assignment instead of claiming the branch has no till", async () => {
+    mocks.can.mockImplementation((key: string) => key !== "treasury.shift.settle");
+    state.rows = [];
+    const { container } = await mountDesk();
+    await waitFor(() => expect(container.textContent).toContain("No cash treasury is assigned to you in this branch."));
+    expect(container.textContent).not.toContain("This branch has no treasuries yet.");
+    mocks.can.mockReturnValue(true);
+  });
+
+  it("names an empty settlement queue for a settler with no pending custody", async () => {
+    state.rows = [];
+    const { container } = await mountDesk();
+    await waitFor(() => expect(container.textContent).toContain("No custody is awaiting settlement."));
+  });
+
+  it("tells the system owner that every till is visible", async () => {
+    mocks.holdsAnyRole.mockImplementation((role: string) => role === "system_owner");
+    state.rows = [row()];
+    const { container } = await mountDesk();
+    await waitFor(() => expect(container.textContent).toContain("All tills are shown to you as the system owner."));
+    mocks.holdsAnyRole.mockReturnValue(false);
   });
 
   it("opens a shift with the counted amount and nothing else", async () => {

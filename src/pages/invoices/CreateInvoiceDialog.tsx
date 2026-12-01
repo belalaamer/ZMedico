@@ -251,13 +251,43 @@ export function CreateInvoiceDialog({
     if (insuranceCompanyId || couponInfo || (Number(taxPct) || 0) > 0) setShowAdvanced(true);
   }, [insuranceCompanyId, couponInfo, taxPct]);
 
+  // Closing a dialog that never reached a save must leave no draft behind: the
+  // next "new invoice" is a new invoice. A pending save/collection is different —
+  // its identity is in sessionStorage and the recovery banner needs it — so that
+  // path is left untouched below.
+  const resetDraft = () => {
+    couponQuoteSeq.current += 1;
+    setPatientId(presetPatientId ?? "");
+    setDoctorId("");
+    setDate(localDateOnly(new Date()));
+    setDiscountPct(0); setTaxPct(0); setNotes("");
+    setInsuranceCompanyId(""); setCoverageRatio(0);
+    setActiveContract(null); setLineCoverage([]); setManualOverride(false); setManualClaim(0);
+    setItems([{ item_type: "service", description_en: "", description_ar: "", quantity: 1, unit_price: 0 }]);
+    setDescriptionEdit({});
+    setPatientProcedures([]);
+    setSelectedProcIds({});
+    setCouponCode(""); setCouponInfo(null); setCouponQuotedBase(null); setCouponLoading(false);
+    setShowAdvanced(false);
+    setCollectNow(false); setCollectAmount(0); setCollectMethod("cash"); setCollectRef("");
+    setCollectWalletBalance(null); setCollectionMode(null); setCollectionModeFailed(false);
+    collectAmountEdited.current = false;
+  };
+
   useEffect(() => { setPatientId(presetPatientId ?? ""); setDoctorId(""); }, [presetPatientId, open]);
 
   useEffect(() => {
     if (open) return;
-    setCollectNow(false); setCollectAmount(0); setCollectMethod("cash"); setCollectRef("");
-    setCollectWalletBalance(null); setCollectionMode(null); setCollectionModeFailed(false);
-    collectAmountEdited.current = false;
+    if (submittingRef.current) return;
+    if (pendingInvoiceSaveRef.current || pendingCollectionRef.current || unresolvedDirectInvoiceIdRef.current) {
+      setCollectNow(false); setCollectAmount(0); setCollectMethod("cash"); setCollectRef("");
+      setCollectWalletBalance(null); setCollectionMode(null); setCollectionModeFailed(false);
+      collectAmountEdited.current = false;
+      return;
+    }
+    resetDraft();
+    // resetDraft is a render-local closure; the effect is keyed to the open edge.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
   // A lost response plus a reload used to forget the request identity and the
@@ -638,13 +668,7 @@ export function CreateInvoiceDialog({
     setPendingCollection(null);
     unresolvedDirectInvoiceIdRef.current = null;
     setUnresolvedDirectInvoiceId(null);
-    setItems([{ item_type: "service", description_en: "", description_ar: "", quantity: 1, unit_price: 0 }]);
-    setCollectNow(false); setCollectRef(""); setCollectMethod("cash"); setCollectWalletBalance(null);
-    collectAmountEdited.current = false;
-    setDiscountPct(0); setTaxPct(0); setNotes(""); setPatientId(""); setDoctorId("");
-    setInsuranceCompanyId(""); setCoverageRatio(0);
-    setActiveContract(null); setLineCoverage([]); setManualOverride(false); setManualClaim(0);
-    setCouponCode(""); setCouponInfo(null); setCouponQuotedBase(null);
+    resetDraft();
     if (pendingStorageKeyValue) clearPendingState(pendingStorageKeyValue);
     onSaved(invoiceId);
   };

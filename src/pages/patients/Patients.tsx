@@ -121,18 +121,28 @@ export default function PatientsPage() {
   const creatingRef = useRef(false);
   const [creating, setCreating] = useState(false);
 
-  const [form, setForm] = useState({
+  const emptyPatientForm = () => ({
     name_en: "", name_ar: "", phone: "", phone2: "", email: "",
     dob: "", gender: "" as "" | "male" | "female", whatsapp_opt_in: false,
     blood_type: "", address: "", notes: "",
     referred_by_patient_id: null as string | null,
   });
+  const [form, setForm] = useState(emptyPatientForm);
 
   // A busy desk registers a patient in the name and the phone number; the rest
   // is filled when it exists. Keeping the optional fields behind one disclosure
   // removes eight controls from the screen without removing any of them.
   const [showDetails, setShowDetails] = useState(false);
   const [duplicateHint, setDuplicateHint] = useState<string | null>(null);
+
+  // A closed, unsaved registration must not reappear on the next "add patient".
+  // A failed save keeps the dialog open and is intentionally not reset here.
+  const resetPatientForm = () => {
+    setForm(emptyPatientForm());
+    setShowDetails(false);
+    setDuplicateHint(null);
+    setAutoCreatePortalCredentials(false);
+  };
   useEffect(() => {
     if (form.phone2 || form.dob || form.gender || form.blood_type || form.address || form.notes || form.referred_by_patient_id) {
       setShowDetails(true);
@@ -435,6 +445,7 @@ export default function PatientsPage() {
             {/* Dismissing mid-write left the outcome unknown; the walk-in dialog already guarded this way. */}
             <Dialog open={open} onOpenChange={(o) => {
               if (creatingRef.current) return;
+              if (o) resetPatientForm();
               setOpen(o);
               if (!o) { setShowDetails(false); setDuplicateHint(null); }
             }}>

@@ -4,12 +4,14 @@ import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ListSkeleton } from "@/components/ListSkeleton";
-import { Activity, ArrowLeft, ExternalLink, Stethoscope, User as UserIcon, MapPin, Clock, ScrollText, Receipt, CheckCircle2, MessageCircle, Check, X } from "lucide-react";
+import { Activity, ArrowLeft, ExternalLink, Stethoscope, User as UserIcon, MapPin, Clock, ScrollText, Receipt, CheckCircle2, MessageCircle, Check, X, Trash2 } from "lucide-react";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { useI18n } from "@/contexts/I18nContext";
 import { useAuth } from "@/contexts/AuthContext";
+import { useAuthorization } from "@/lib/authz/useAuthorization";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
 import { CreateInvoiceDialog } from "@/pages/invoices/CreateInvoiceDialog";
@@ -58,6 +60,9 @@ export default function AppointmentDetailPage() {
   const { t, lang } = useI18n();
   const nav = useNavigate();
   const { user } = useAuth();
+  const { authz } = useAuthorization("AppointmentDetail");
+  // Strict role membership: admins do not inherit appointment deletion.
+  const isSystemOwner = authz.holdsAnyRole("system_owner");
   const { appointmentId } = useParams<{ appointmentId: string }>();
   const [loading, setLoading] = useState(true);
   const [appt, setAppt] = useState<any | null>(null);
@@ -69,6 +74,8 @@ export default function AppointmentDetailPage() {
   const [bookingActionBusy, setBookingActionBusy] = useState(false);
   const [rejectOpen, setRejectOpen] = useState(false);
   const [rejectReason, setRejectReason] = useState("");
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [deleting, setDeleting] = useState(false);
 
   useEffect(() => {
     if (!appointmentId) return;
@@ -150,6 +157,22 @@ export default function AppointmentDetailPage() {
     }
     setAppt((current: any) => current ? { ...current, status: "confirmed", booking_request_status: "confirmed", booking_request_expires_at: null } : current);
     toast.success(lang === "ar" ? "تم تأكيد طلب الحجز" : "Booking request confirmed");
+  };
+
+  const deleteAppointment = async () => {
+    if (!appt || deleting) return;
+    setDeleting(true);
+    const { error } = await (supabase as any).rpc("soft_delete_appointment", {
+      _appointment_id: appt.id,
+    });
+    setDeleting(false);
+    if (error) {
+      toast.error(error.message ?? (lang === "ar" ? "تعذر حذف الموعد" : "Could not delete the appointment"));
+      return;
+    }
+    setDeleteOpen(false);
+    toast.success(lang === "ar" ? "تم حذف الموعد" : "Appointment deleted");
+    nav("/queue");
   };
 
   const rejectBookingRequest = async () => {
@@ -276,6 +299,17 @@ export default function AppointmentDetailPage() {
               </Button>
             </Can>
           )}
+          {isSystemOwner && (
+            <Button
+              size="sm"
+              variant="outline"
+              className="h-9 border-destructive/30 text-destructive hover:bg-destructive/10"
+              onClick={() => setDeleteOpen(true)}
+            >
+              <Trash2 className="size-4 me-1" />
+              {lang === "ar" ? "حذف الموعد" : "Delete appointment"}
+            </Button>
+          )}
         </div>
       </header>
 
@@ -379,6 +413,28 @@ export default function AppointmentDetailPage() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+      <AlertDialog open={deleteOpen} onOpenChange={(o) => { if (!deleting) setDeleteOpen(o); }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{lang === "ar" ? "حذف الموعد" : "Delete appointment"}</AlertDialogTitle>
+            <AlertDialogDescription>
+              {lang === "ar"
+                ? "سيختفي الموعد من القوائم والطابور، مع الاحتفاظ بسجل التدقيق. لا يمكن التراجع عن الحذف."
+                : "The appointment will disappear from lists and the queue. Its audit history remains. This cannot be undone."}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={deleting}>{t("cancel")}</AlertDialogCancel>
+            <AlertDialogAction
+              disabled={deleting}
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              onClick={(event) => { event.preventDefault(); void deleteAppointment(); }}
+            >
+              {deleting ? (lang === "ar" ? "جارٍ الحذف..." : "Deleting...") : (lang === "ar" ? "حذف" : "Delete")}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
       <CreateInvoiceDialog
         open={invoiceOpen}
         onOpenChange={setInvoiceOpen}

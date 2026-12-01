@@ -97,6 +97,21 @@ function shiftFailure(error: unknown, ar: boolean, fallback: string): DeskFailur
       description: ar ? "اختر زميلًا من نفس الفرع يملك صلاحية وردية الخزنة." : "Pick a colleague from this branch who holds the till shift permission.",
     };
   }
+  if (code === "42501") {
+    const raw = ((error as { message?: string } | null | undefined)?.message ?? "");
+    if (/custodian/i.test(raw)) {
+      return {
+        title: ar ? "هذه الوردية مخصصة لأمين العهدة المعيّن فقط." : "Only the assigned custodian can operate this shift.",
+        description: ar ? "افتح وأقفل هذه الوردية من حساب أمين العهدة المعيّن للدرج." : "Open and close this shift from the assigned drawer custodian's account.",
+      };
+    }
+    if (/settle|settlement|treasury\.shift\.settle/i.test(raw)) {
+      return {
+        title: ar ? "لا تملك صلاحية تسوية العهدة." : "You do not have permission to settle shift custody.",
+        description: ar ? "التسوية مقتصرة على المحاسب أو المسؤول المصرح له." : "Custody settlement is restricted to an authorized accountant or admin.",
+      };
+    }
+  }
   return deskFailure(error, ar ? "ar" : "en", fallback);
 }
 

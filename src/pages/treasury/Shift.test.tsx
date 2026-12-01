@@ -346,4 +346,48 @@ describe("a failed read is never mistaken for an empty desk", () => {
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     await waitFor(() => expect(screen.getByText("Main till")).toBeInTheDocument());
   });
+
+  it("shows custodian-specific 42501 refusal copy when closing a shift owned by another user", async () => {
+    state.rows = [openRow()];
+    await mountDesk();
+    mocks.rpc.mockImplementation(async (fn: string) => {
+      if (fn === "fn_treasury_shift_handover_candidates") return { data: [], error: null };
+      if (fn === "fn_treasury_shift_close") {
+        return { data: null, error: { code: "42501", message: "Only the assigned drawer custodian may close this till" } };
+      }
+      return { data: state.rows, error: null };
+    });
+    fireEvent.click(screen.getByRole("button", { name: "shiftClose" }));
+    const dialog = within(await screen.findByRole("dialog"));
+    fireEvent.click(dialog.getByRole("button", { name: "shiftClose" }));
+
+    await waitFor(() =>
+      expect(mocks.toastError).toHaveBeenCalledWith("Only the assigned custodian can operate this shift."),
+    );
+  });
+
+  it("shows settlement permission 42501 refusal copy when settle is denied by the server", async () => {
+    state.rows = [row({
+      last_closed_at: "2026-11-19T20:00:00.000Z",
+      last_shift_id: "s-closed",
+      last_expected_closing: 250,
+      last_counted: 250,
+      last_variance: 0,
+      last_status: "closed_pending_settlement",
+    })];
+    await mountDesk();
+    mocks.rpc.mockImplementation(async (fn: string) => {
+      if (fn === "fn_treasury_shift_settle") {
+        return { data: null, error: { code: "42501", message: "Forbidden: missing permission treasury.shift.settle" } };
+      }
+      return { data: state.rows, error: null };
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Settle shift" }));
+    const dialog = within(await screen.findByRole("dialog"));
+    fireEvent.click(dialog.getByRole("button", { name: "Settle custody" }));
+
+    await waitFor(() =>
+      expect(mocks.toastError).toHaveBeenCalledWith("You do not have permission to settle shift custody."),
+    );
+  });
 });

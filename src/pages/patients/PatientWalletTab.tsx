@@ -164,13 +164,15 @@ function TopupDialog({
   patientId: string; branchId: string | null; userId: string | null;
   onSaved: () => void;
 }) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const [amount, setAmount] = useState(0);
   const [method, setMethod] = useState<TopupMethod>("cash");
   const [date, setDate] = useState(localDateOnly(new Date()));
   const [ref, setRef] = useState("");
   const [notes, setNotes] = useState("");
   const [saving, setSaving] = useState(false);
+  const [collectionMode, setCollectionMode] = useState<"drawer" | "legacy" | null>(null);
+  const [modeUnavailable, setModeUnavailable] = useState(false);
   const submittingRef = useRef(false);
 
   useEffect(() => {
@@ -180,9 +182,59 @@ function TopupDialog({
     submittingRef.current = false;
   }, [open]);
 
+  useEffect(() => {
+    if (!open || !branchId || typeof (supabase as any).rpc !== "function") {
+      setCollectionMode(null);
+      setModeUnavailable(false);
+      return;
+    }
+    let active = true;
+    setCollectionMode(null);
+    setModeUnavailable(false);
+    void Promise.resolve(
+      (supabase as any).rpc("fn_treasury_collection_mode", { _branch_id: branchId }),
+    )
+      .then((res: any) => {
+        if (!active) return;
+        if (res?.error) {
+          setModeUnavailable(true);
+          return;
+        }
+        setCollectionMode(res?.data === "drawer" ? "drawer" : "legacy");
+      })
+      .catch(() => {
+        if (active) setModeUnavailable(true);
+      });
+    return () => { active = false; };
+  }, [open, branchId]);
+
+  const cashTopupBlocked = method === "cash" && (collectionMode === "drawer" || (!!branchId && modeUnavailable));
+
   const save = async () => {
     if (submittingRef.current || saving) return;
     if (!amount || amount <= 0) { toast.error(t("amount")); return; }
+    if (method === "cash" && branchId && typeof (supabase as any).rpc === "function") {
+      let mode = collectionMode;
+      if (!mode && !modeUnavailable) {
+        const res = await (supabase as any).rpc("fn_treasury_collection_mode", { _branch_id: branchId });
+        if (res?.error) {
+          toast.error(lang === "ar" ? "تعذّر تحديد مسار التحصيل" : "Could not determine the collection path");
+          return;
+        }
+        mode = res?.data === "drawer" ? "drawer" : "legacy";
+        setCollectionMode(mode);
+      }
+      if (modeUnavailable) {
+        toast.error(lang === "ar" ? "تعذّر تحديد مسار التحصيل" : "Could not determine the collection path");
+        return;
+      }
+      if (mode === "drawer") {
+        toast.error(lang === "ar"
+          ? "شحن المحفظة نقدًا غير مدعوم على مسار درج العهدة. استخدم البطاقة أو التحويل البنكي."
+          : "Cash wallet top-ups are not supported on a drawer custody route. Use card or bank transfer instead.");
+        return;
+      }
+    }
     submittingRef.current = true;
     setSaving(true);
     const { error } = await (supabase as any).from("payments").insert({
@@ -231,6 +283,13 @@ function TopupDialog({
                 </SelectContent>
               </Select>
               <p className="text-[11px] text-muted-foreground">{t("walletTopupMethodHint")}</p>
+              {collectionMode === "drawer" && method === "cash" && (
+                <p role="alert" className="text-[11px] text-destructive">
+                  {lang === "ar"
+                    ? "شحن المحفظة نقدًا غير متاح على مسار درج العهدة."
+                    : "Cash wallet top-up is blocked on a drawer custody route."}
+                </p>
+              )}
             </div>
             <div className="space-y-2">
               <Label>{t("referenceNumber")}</Label>
@@ -244,7 +303,7 @@ function TopupDialog({
         </div>
         <DialogFooter>
           <Button variant="ghost" onClick={() => onOpenChange(false)} disabled={saving}>{t("cancel")}</Button>
-          <Button onClick={save} disabled={saving || !amount || amount <= 0} className="gradient-primary text-primary-foreground">{t("save")}</Button>
+          <Button onClick={save} disabled={saving || !amount || amount <= 0 || cashTopupBlocked} className="gradient-primary text-primary-foreground">{t("save")}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

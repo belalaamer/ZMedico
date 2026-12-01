@@ -27,8 +27,8 @@ import {
   type PatientOption,
 } from "@/lib/patientSearch";
 import { doctorDisplayName } from "@/lib/doctorName";
-import { rowsWritten } from "@/lib/writeOutcome";
-import { buildPaymentRow, type PaymentMethod } from "@/lib/collectPayment";
+import { buildPaymentRow, collectionRefusal, isWalletShortfall, type PaymentMethod } from "@/lib/collectPayment";
+import { deskFailure } from "@/lib/deskFailure";
 import { localDateOnly } from "@/lib/localDate";
 
 type Item = {
@@ -39,6 +39,152 @@ type Item = {
   quantity: number;
   unit_price: number;
 };
+
+type PendingDrawerCollection = {
+  invoiceId: string;
+  branchId: string;
+  patientId: string;
+  paymentDate: string;
+  splits: Array<{ amount: number; payment_method: PaymentMethod; reference_number: string | null; notes: null }>;
+  key: string;
+  requestId: string;
+};
+
+type DrawerCollectionArgs = {
+  _branch_id: string;
+  _patient_id: string;
+  _invoice_id: string;
+  _splits: PendingDrawerCollection["splits"];
+  _idempotency_key: string;
+  _request_id: string;
+  _payment_date: string;
+  _shift_id: null;
+  _notes: null;
+};
+
+type InvoiceCreationArgs = {
+  p_request_id: string;
+  p_patient_id: string;
+  p_branch_id: string;
+  p_invoice_date: string;
+  p_status: "draft" | "pending";
+  p_notes: string | null;
+  p_doctor_id: string | null;
+  p_insurance_company_id: string | null;
+  p_manual_discount: number;
+  p_tax_pct: number;
+  p_claim_amount: number;
+  p_coupon_id: string | null;
+  p_items: Array<Record<string, unknown>>;
+};
+
+type InvoiceCreationResult = {
+  ok: boolean;
+  invoice_id: string;
+  invoice_number: string;
+  replayed: boolean;
+};
+
+type InvoiceSaveOperation = {
+  args: InvoiceCreationArgs;
+  willCollect: boolean;
+  collectionMode: "drawer" | "legacy";
+  collectAmount: number;
+  collectMethod: PaymentMethod;
+  collectRef: string;
+  collectWalletBalance: number | null;
+};
+
+type PersistedPendingInvoiceState = {
+  invoiceSave: InvoiceSaveOperation | null;
+  collection: PendingDrawerCollection | null;
+  unresolvedDirectInvoiceId: string | null;
+};
+
+const PENDING_STORAGE_PREFIX = "zmedico:invoice-pending:v1";
+
+function pendingStorageKey(userId: string | null | undefined, branchId: string | null | undefined) {
+  return userId && branchId ? `${PENDING_STORAGE_PREFIX}:${userId}:${branchId}` : null;
+}
+
+function readPendingState(key: string): PersistedPendingInvoiceState | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.sessionStorage.getItem(key);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as PersistedPendingInvoiceState;
+    if (!parsed || typeof parsed !== "object") return null;
+    return {
+      invoiceSave: parsed.invoiceSave ?? null,
+      collection: parsed.collection ?? null,
+      unresolvedDirectInvoiceId: parsed.unresolvedDirectInvoiceId ?? null,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function writePendingState(key: string, state: PersistedPendingInvoiceState): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    if (!state.invoiceSave && !state.collection && !state.unresolvedDirectInvoiceId) {
+      window.sessionStorage.removeItem(key);
+    } else {
+      window.sessionStorage.setItem(key, JSON.stringify(state));
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function clearPendingState(key: string) {
+  if (typeof window === "undefined") return;
+  try {
+    window.sessionStorage.removeItem(key);
+  } catch {
+    // A storage failure must not block the reviewed close path.
+  }
+}
+
+function collectDrawerPayment(args: DrawerCollectionArgs) {
+  return (supabase as unknown as {
+    rpc: (fn: "fn_treasury_payment_collect", args: DrawerCollectionArgs) => Promise<{ error: { message: string } | null }>;
+  }).rpc("fn_treasury_payment_collect", args);
+}
+
+function createInvoiceAtomic(args: InvoiceCreationArgs) {
+  return (supabase as unknown as {
+    rpc: (fn: "create_invoice_atomic", args: InvoiceCreationArgs) => Promise<{
+      data: InvoiceCreationResult | null;
+      error: { code?: string; message: string } | null;
+    }>;
+  }).rpc("create_invoice_atomic", args);
+}
+
+type CouponQuoteResult = {
+  data: {
+    ok?: boolean;
+    error?: string;
+    coupon_id?: string;
+    code?: string;
+    discount_amount?: number;
+  } | null;
+  error: { message: string } | null;
+};
+
+function quoteCoupon(code: string, base: number, branchId: string) {
+  return (supabase as unknown as {
+    rpc: (
+      fn: "apply_coupon_code",
+      args: { _code: string; _subtotal: number; _branch_id: string },
+    ) => Promise<CouponQuoteResult>;
+  }).rpc("apply_coupon_code", {
+    _code: code,
+    _subtotal: base,
+    _branch_id: branchId,
+  });
+}
 
 export function CreateInvoiceDialog({
   open, onOpenChange, onSaved, presetPatientId,
@@ -70,11 +216,18 @@ export function CreateInvoiceDialog({
   const [descriptionEdit, setDescriptionEdit] = useState<Record<number, boolean>>({});
   const [saving, setSaving] = useState(false);
   const submittingRef = useRef(false);
+  const [pendingInvoiceSave, setPendingInvoiceSave] = useState<InvoiceSaveOperation | null>(null);
+  const pendingInvoiceSaveRef = useRef<InvoiceSaveOperation | null>(null);
   const [patientProcedures, setPatientProcedures] = useState<any[]>([]);
   const [selectedProcIds, setSelectedProcIds] = useState<Record<string, boolean>>({});
   const [couponCode, setCouponCode] = useState("");
   const [couponInfo, setCouponInfo] = useState<{ id: string; code: string; amount: number } | null>(null);
+  const [couponQuotedBase, setCouponQuotedBase] = useState<string | null>(null);
   const [couponLoading, setCouponLoading] = useState(false);
+  const couponQuoteSeq = useRef(0);
+  const pendingStorageKeyValue = pendingStorageKey(user?.id, currentBranchId);
+  const [pendingStorageReady, setPendingStorageReady] = useState(false);
+  const pendingStorageReadyRef = useRef(false);
   // Collecting at the desk used to mean closing this screen, opening the
   // payments page and re-typing who the money is from. The strip below writes
   // the same `payments` row the standalone dialog writes, once the invoice
@@ -84,6 +237,12 @@ export function CreateInvoiceDialog({
   const [collectMethod, setCollectMethod] = useState<PaymentMethod>("cash");
   const [collectRef, setCollectRef] = useState("");
   const [collectWalletBalance, setCollectWalletBalance] = useState<number | null>(null);
+  const [collectionMode, setCollectionMode] = useState<"drawer" | "legacy" | null>(null);
+  const [collectionModeFailed, setCollectionModeFailed] = useState(false);
+  const [pendingCollection, setPendingCollection] = useState<PendingDrawerCollection | null>(null);
+  const pendingCollectionRef = useRef<PendingDrawerCollection | null>(null);
+  const [unresolvedDirectInvoiceId, setUnresolvedDirectInvoiceId] = useState<string | null>(null);
+  const unresolvedDirectInvoiceIdRef = useRef<string | null>(null);
   const collectAmountEdited = useRef(false);
   // Progressive disclosure: hide insurance, coupon, and tax behind an
   // "Advanced options" section. Auto-expand if any advanced value is in use.
@@ -97,8 +256,71 @@ export function CreateInvoiceDialog({
   useEffect(() => {
     if (open) return;
     setCollectNow(false); setCollectAmount(0); setCollectMethod("cash"); setCollectRef("");
-    setCollectWalletBalance(null); collectAmountEdited.current = false;
+    setCollectWalletBalance(null); setCollectionMode(null); setCollectionModeFailed(false);
+    collectAmountEdited.current = false;
   }, [open]);
+
+  // A lost response plus a reload used to forget the request identity and the
+  // original payload, so the next save minted a new invoice. Restore the
+  // pending operation before the desk can act on the reopened dialog.
+  useEffect(() => {
+    pendingStorageReadyRef.current = false;
+    setPendingStorageReady(false);
+    if (!open || !pendingStorageKeyValue) return;
+
+    const stored = readPendingState(pendingStorageKeyValue);
+    if (stored) {
+      if (stored.invoiceSave && stored.invoiceSave.args.p_branch_id === currentBranchId) {
+        pendingInvoiceSaveRef.current = stored.invoiceSave;
+        setPendingInvoiceSave(stored.invoiceSave);
+      }
+      if (stored.collection && stored.collection.branchId === currentBranchId) {
+        pendingCollectionRef.current = stored.collection;
+        setPendingCollection(stored.collection);
+      }
+      if (stored.unresolvedDirectInvoiceId) {
+        unresolvedDirectInvoiceIdRef.current = stored.unresolvedDirectInvoiceId;
+        setUnresolvedDirectInvoiceId(stored.unresolvedDirectInvoiceId);
+      }
+    }
+    pendingStorageReadyRef.current = true;
+    setPendingStorageReady(true);
+  }, [open, pendingStorageKeyValue, currentBranchId]);
+
+  useEffect(() => {
+    if (!pendingStorageReady || !pendingStorageKeyValue) return;
+    writePendingState(pendingStorageKeyValue, {
+      invoiceSave: pendingInvoiceSave,
+      collection: pendingCollection,
+      unresolvedDirectInvoiceId: unresolvedDirectInvoiceId,
+    });
+  }, [pendingStorageReady, pendingStorageKeyValue, pendingInvoiceSave, pendingCollection, unresolvedDirectInvoiceId]);
+
+  useEffect(() => {
+    if (!open || !branchSelectionReady || !currentBranchId || typeof (supabase as any).rpc !== "function") {
+      setCollectionMode(null);
+      setCollectionModeFailed(false);
+      return;
+    }
+    let active = true;
+    setCollectionMode(null);
+    setCollectionModeFailed(false);
+    void Promise.resolve(
+      (supabase as any).rpc("fn_treasury_collection_mode", { _branch_id: currentBranchId }),
+    )
+      .then((res: any) => {
+        if (!active) return;
+        if (res?.error) {
+          setCollectionModeFailed(true);
+          return;
+        }
+        setCollectionMode(res?.data === "drawer" ? "drawer" : "legacy");
+      })
+      .catch(() => {
+        if (active) setCollectionModeFailed(true);
+      });
+    return () => { active = false; };
+  }, [open, branchSelectionReady, currentBranchId]);
 
   // C4: the invoice is issued to whoever the desk can find. This searched the
   // branch's newest 500 patients and filtered the rest in the browser, so a
@@ -232,7 +454,10 @@ export function CreateInvoiceDialog({
 
   const subtotal = useMemo(() => items.reduce((s, it) => s + (Number(it.quantity)||0) * (Number(it.unit_price)||0), 0), [items]);
   const discount = useMemo(() => +(subtotal * (Number(discountPct)||0) / 100).toFixed(2), [subtotal, discountPct]);
-  const couponDiscount = couponInfo ? Math.min(couponInfo.amount, Math.max(0, subtotal - discount)) : 0;
+  const couponBase = +Math.max(0, subtotal - discount).toFixed(2);
+  const couponQuoteKey = couponInfo ? `${couponInfo.code}|${couponBase.toFixed(2)}` : null;
+  const couponQuoteStale = Boolean(couponInfo && couponQuotedBase !== couponQuoteKey);
+  const couponDiscount = couponInfo ? Math.min(couponInfo.amount, couponBase) : 0;
   const taxBase = subtotal - discount - couponDiscount;
   const tax = useMemo(() => +(taxBase * (Number(taxPct)||0) / 100).toFixed(2), [taxBase, taxPct]);
   const total = +(subtotal - discount - couponDiscount + tax).toFixed(2);
@@ -335,223 +560,455 @@ export function CreateInvoiceDialog({
   const applyCoupon = async () => {
     const code = couponCode.trim();
     if (!code) return;
-    setCouponLoading(true);
     if (!branchSelectionReady || !currentBranchId) {
       toast.error(t("selectBranch"));
       return;
     }
-    const { data, error } = await (supabase as any).rpc("apply_coupon_code", {
-      _code: code,
-      _subtotal: subtotal - discount,
-      _branch_id: currentBranchId,
-    });
-    setCouponLoading(false);
-    if (error) { toast.error(error.message); return; }
-    if (!data?.ok) {
-      const msg = data?.error || "invalid";
-      toast.error(lang === "ar" ? `كوبون غير صالح: ${msg}` : `Invalid coupon: ${msg}`);
-      setCouponInfo(null);
-      return;
+    setCouponLoading(true);
+    try {
+      const { data, error } = await quoteCoupon(code, couponBase, currentBranchId);
+      if (error) {
+        toast.error(deskFailure(error, lang, lang === "ar" ? "تعذّر التحقق من الكوبون." : "The coupon could not be checked.").title);
+        return;
+      }
+      if (!data?.ok) {
+        const msg = data?.error || "invalid";
+        toast.error(lang === "ar" ? `كوبون غير صالح: ${msg}` : `Invalid coupon: ${msg}`);
+        setCouponInfo(null);
+        setCouponQuotedBase(null);
+        return;
+      }
+      const quotedCode = data.code ?? code;
+      setCouponInfo({ id: data.coupon_id!, code: quotedCode, amount: Number(data.discount_amount) || 0 });
+      setCouponQuotedBase(`${quotedCode}|${couponBase.toFixed(2)}`);
+      toast.success(lang === "ar" ? "تم تطبيق الكوبون" : "Coupon applied");
+    } finally {
+      setCouponLoading(false);
     }
-    setCouponInfo({ id: data.coupon_id, code: data.code, amount: Number(data.discount_amount) || 0 });
-    toast.success(lang === "ar" ? "تم تطبيق الكوبون" : "Coupon applied");
   };
 
-  const save = async (status: "draft" | "pending") => {
-    if (submittingRef.current) return;
-    submittingRef.current = true;
-    if (!branchSelectionReady || !currentBranchId) { toast.error(t("selectBranch")); submittingRef.current = false; return; }
-    const { data: patientInBranch } = await supabase.from("patients").select("id").eq("id", patientId).eq("branch_id", currentBranchId).maybeSingle();
-    if (!patientInBranch) { toast.error(t("selectPatient")); submittingRef.current = false; return; }
-    if (!patientId) { toast.error(t("selectPatient")); submittingRef.current = false; return; }
-    if (items.length === 0 || items.every((it) => !it.description_en)) { toast.error(t("addAtLeastOneItem")); submittingRef.current = false; return; }
-    const collectAmountValue = +(Number(collectAmount) || 0).toFixed(2);
-    const willCollect = collectNow && status === "pending";
-    if (willCollect) {
-      if (collectAmountValue <= 0) { toast.error(t("amountRequired")); submittingRef.current = false; return; }
-      if (collectMethod === "wallet") {
-        if (collectWalletBalance === null) { toast.error(t("walletBalanceLoading")); submittingRef.current = false; return; }
-        if (collectAmountValue > collectWalletBalance + 0.009) { toast.error(t("walletInsufficient")); submittingRef.current = false; return; }
-      }
-    }
-    setSaving(true);
-    const invoicePayload: Record<string, unknown> = {
-      patient_id: patientId,
-      branch_id: currentBranchId,
-      invoice_date: date,
-      subtotal, discount: discount + couponDiscount, tax,
-      status, notes: notes || null,
-      created_by: user?.id ?? null,
-      doctor_id: doctorId || null,
-      insurance_company_id: insuranceCompanyId || null,
-      claim_amount: insuranceCompanyId ? claimAmount : 0,
-    };
-
-    if (insuranceCompanyId) {
-      invoicePayload.claim_status = "pending";
-    }
-
-    const { data: inv, error } = await supabase
-      .from("invoices")
-      .insert(invoicePayload as any, { defaultToNull: false })
-      .select("id, invoice_number")
-      .single();
-    if (error || !inv) { setSaving(false); submittingRef.current = false; toast.error(error?.message ?? "Failed"); return; }
-
-    if (couponInfo) {
-      const { error: couponRedemptionError } = await (supabase as any)
-        .from("coupon_redemptions")
-        .insert({
-          coupon_id: couponInfo.id,
-          invoice_id: inv.id,
-          patient_id: patientId,
-          branch_id: currentBranchId,
-          discount_amount: couponDiscount,
-          redeemed_by: user?.id ?? null,
-        });
-
-      if (couponRedemptionError) {
-        const taxWithoutCoupon = +((subtotal - discount) * (Number(taxPct) || 0) / 100).toFixed(2);
-        const { data: rolledBack, error: rollbackCouponError } = await supabase
-          .from("invoices")
-          .update({
-            discount,
-            tax: taxWithoutCoupon,
-          } as any)
-          .eq("id", inv.id)
-          .eq("branch_id", currentBranchId)
-          .select("id");
-
-        // Zero rows means the discount is still on the invoice with no redemption
-        // behind it, which is the same money problem as a rejected rollback — so
-        // it takes the same branch instead of the "kept without the discount" one.
-        if (rollbackCouponError || rowsWritten(rolledBack) === 0) {
-          setSaving(false);
-          submittingRef.current = false;
-          toast.error(
-            lang === "ar"
-              ? "تعذر تسجيل الكوبون وإلغاء خصمه تلقائيًا. راجع الفاتورة قبل المتابعة."
-              : "Coupon redemption failed and its discount could not be removed automatically. Review the invoice before continuing.",
-          );
+  // The coupon is quoted on what remains after the manual discount. If a line
+  // or the discount changes, the stored amount is no longer the rate the desk
+  // saw, so re-quote the same code against the new base before coverage and
+  // save are allowed to proceed.
+  useEffect(() => {
+    if (!open || !branchSelectionReady || !currentBranchId) return;
+    const activeCode = couponInfo?.code;
+    if (!activeCode) return;
+    const quoteKey = `${activeCode}|${couponBase.toFixed(2)}`;
+    if (couponQuotedBase === quoteKey) return;
+    const seq = couponQuoteSeq.current + 1;
+    couponQuoteSeq.current = seq;
+    setCouponLoading(true);
+    void quoteCoupon(activeCode, couponBase, currentBranchId)
+      .then(({ data, error }) => {
+        if (couponQuoteSeq.current !== seq) return;
+        if (error) {
+          setCouponInfo(null);
+          setCouponQuotedBase(null);
+          toast.error(deskFailure(error, lang, lang === "ar" ? "تعذّر التحقق من الكوبون." : "The coupon could not be checked.").title);
           return;
         }
-
-        setCouponInfo(null);
-        setCouponCode("");
-        toast.warning(
-          lang === "ar"
-            ? "لم يتم تسجيل الكوبون، لذلك تم إنشاء الفاتورة بدون خصم الكوبون."
-            : "The coupon could not be redeemed, so the invoice was kept without the coupon discount.",
-        );
-      }
-    }
-
-    // Per-line audit coverage so SUM(insurance_covered_amount) === invoices.claim_amount.
-    // - contract mode: use resolver outputs directly
-    // - manual / flat fallback: distribute claim proportionally to gross line totals
-    const grossPerLine = items
-      .filter((it) => it.description_en.trim())
-      .map((it) => (Number(it.quantity) || 0) * (Number(it.unit_price) || 0));
-    let perLineCovered: number[];
-    let perLineRuleId: (string | null)[];
-    if (insuranceCompanyId && activeContract && !manualOverride) {
-      // align with current resolver output, but cap to claimAmount in case of rounding drift
-      const raw = items
-        .map((it, i) => ({ it, cov: lineCoverage[i] }))
-        .filter(({ it }) => it.description_en.trim());
-      perLineCovered = raw.map(({ cov }) => Number(cov?.covered_amount) || 0);
-      perLineRuleId = raw.map(({ cov }) => cov?.rule_id ?? null);
-      // Force sum == claimAmount (correct last non-zero on rounding drift).
-      const sum = +perLineCovered.reduce((a, b) => a + b, 0).toFixed(2);
-      const drift = +(claimAmount - sum).toFixed(2);
-      if (drift !== 0) {
-        for (let i = perLineCovered.length - 1; i >= 0; i--) {
-          if (grossPerLine[i] > 0) { perLineCovered[i] = +(perLineCovered[i] + drift).toFixed(2); break; }
+        if (!data?.ok) {
+          const msg = data?.error || "invalid";
+          toast.error(lang === "ar" ? `كوبون غير صالح: ${msg}` : `Invalid coupon: ${msg}`);
+          setCouponInfo(null);
+          setCouponQuotedBase(null);
+          return;
         }
-      }
-    } else if (insuranceCompanyId && claimAmount > 0) {
-      perLineCovered = distributeClaim(grossPerLine, claimAmount);
-      perLineRuleId = grossPerLine.map(() => null);
-    } else {
-      perLineCovered = grossPerLine.map(() => 0);
-      perLineRuleId = grossPerLine.map(() => null);
-    }
-
-    const rows = items
-      .filter((it) => it.description_en.trim())
-      .map((it, i) => ({
-        invoice_id: inv.id,
-        item_type: it.item_type,
-        product_id: it.item_type === "product" ? (it.product_id ?? null) : null,
-        description_en: it.description_en,
-        description_ar: it.description_ar || null,
-        quantity: Number(it.quantity) || 1,
-        unit_price: Number(it.unit_price) || 0,
-        insurance_covered_amount: perLineCovered[i] || 0,
-        insurance_rule_id: perLineRuleId[i] ?? null,
-      }));
-    if (rows.length) {
-      const { error: e2 } = await supabase.from("invoice_items").insert(rows as any);
-      if (e2) { setSaving(false); submittingRef.current = false; toast.error(e2.message); return; }
-    }
-
-    // Product stock is posted by a protected invoice workflow RPC. This keeps
-    // invoice permissions separate from manual inventory-adjustment permissions.
-    if (status !== "draft" && rows.some((it) => it.item_type === "product" && it.product_id)) {
-      const { error: inventoryError } = await supabase.rpc("consume_invoice_products", {
-        p_invoice_id: inv.id,
+        const quotedCode = data.code ?? activeCode;
+        setCouponInfo({ id: data.coupon_id!, code: quotedCode, amount: Number(data.discount_amount) || 0 });
+        setCouponQuotedBase(`${quotedCode}|${couponBase.toFixed(2)}`);
+      })
+      .catch((error) => {
+        if (couponQuoteSeq.current !== seq) return;
+        setCouponInfo(null);
+        setCouponQuotedBase(null);
+        toast.error(deskFailure(error, lang, lang === "ar" ? "تعذّر التحقق من الكوبون." : "The coupon could not be checked.").title);
+      })
+      .finally(() => {
+        if (couponQuoteSeq.current === seq) setCouponLoading(false);
       });
-      if (inventoryError) {
-        toast.error(inventoryError.message);
-      } else {
-        notifyDataChange("inventory");
-      }
-    }
+  }, [open, couponInfo?.code, couponBase, couponQuotedBase, branchSelectionReady, currentBranchId, lang]);
 
-    // The invoice exists, so the collection can point at it. A rejected payment
-    // leaves the invoice standing -- reporting that as one red toast, or as a
-    // success, would hide money the desk still has to take.
-    let paymentFailed = false;
-    if (willCollect) {
-      const { error: paymentError } = await supabase.from("payments").insert([buildPaymentRow({
-        patientId,
-        invoiceId: inv.id,
-        branchId: currentBranchId,
-        date,
-        amount: collectAmountValue,
-        method: collectMethod,
-        reference: collectRef,
-        receivedBy: user?.id ?? null,
-      })] as any);
-      if (paymentError) paymentFailed = true;
-      else notifyDataChange("payments");
-    }
-
-    setSaving(false);
-    submittingRef.current = false;
-    if (collectNow && status === "draft") toast.info(t("draftSavedNoPayment"));
-    {
-      const num = String(inv.invoice_number ?? "");
-      const isTemp = !num || /^TMP[-_]/i.test(num);
-      toast.success(
-        isTemp
-          ? (t("invoice") + " " + (t("save") ?? "created"))
-          : `${t("invoice")} ${num}`,
-      );
-    }
-    if (paymentFailed) toast.error(t("paymentNotRecorded"));
+  const finishSavedInvoice = (invoiceId: string) => {
+    pendingInvoiceSaveRef.current = null;
+    setPendingInvoiceSave(null);
+    pendingCollectionRef.current = null;
+    setPendingCollection(null);
+    unresolvedDirectInvoiceIdRef.current = null;
+    setUnresolvedDirectInvoiceId(null);
     setItems([{ item_type: "service", description_en: "", description_ar: "", quantity: 1, unit_price: 0 }]);
     setCollectNow(false); setCollectRef(""); setCollectMethod("cash"); setCollectWalletBalance(null);
     collectAmountEdited.current = false;
     setDiscountPct(0); setTaxPct(0); setNotes(""); setPatientId(""); setDoctorId("");
     setInsuranceCompanyId(""); setCoverageRatio(0);
     setActiveContract(null); setLineCoverage([]); setManualOverride(false); setManualClaim(0);
-    setCouponCode(""); setCouponInfo(null);
-    onSaved(inv.id);
+    setCouponCode(""); setCouponInfo(null); setCouponQuotedBase(null);
+    if (pendingStorageKeyValue) clearPendingState(pendingStorageKeyValue);
+    onSaved(invoiceId);
+  };
+
+  const retryPendingCollection = async () => {
+    const pending = pendingCollectionRef.current;
+    if (!pending || submittingRef.current) return;
+    if (pending.branchId !== currentBranchId) {
+      toast.error(lang === "ar"
+        ? "التحصيل المعلّق يخص فرعًا آخر. أعد فتح الشاشة من الفرع نفسه."
+        : "The pending collection belongs to another branch. Reopen this screen in that branch.");
+      return;
+    }
+    if (!pendingStorageKeyValue || !pendingStorageReadyRef.current
+        || !writePendingState(pendingStorageKeyValue, {
+          invoiceSave: null,
+          collection: pending,
+          unresolvedDirectInvoiceId: null,
+        })) {
+      toast.error(lang === "ar"
+        ? "تعذّر حفظ هوية إعادة المحاولة. راجع المدفوعات قبل المحاولة مرة أخرى."
+        : "Could not persist the retry identity. Review Payments before trying again.");
+      return;
+    }
+    submittingRef.current = true;
+    setSaving(true);
+    try {
+      const { error } = await collectDrawerPayment({
+        _branch_id: pending.branchId,
+        _patient_id: pending.patientId,
+        _invoice_id: pending.invoiceId,
+        _splits: pending.splits,
+        _idempotency_key: pending.key,
+        _request_id: pending.requestId,
+        _payment_date: pending.paymentDate,
+        _shift_id: null,
+        _notes: null,
+      });
+      if (error) {
+        toast.error(collectionRefusal(error.message, lang));
+        return;
+      }
+      notifyDataChange("payments");
+      finishSavedInvoice(pending.invoiceId);
+    } catch (error) {
+      toast.error(collectionRefusal(error instanceof Error ? error.message : null, lang));
+    } finally {
+      setSaving(false);
+      submittingRef.current = false;
+    }
+  };
+
+  const save = async (status: "draft" | "pending") => {
+    if (pendingCollectionRef.current) {
+      await retryPendingCollection();
+      return;
+    }
+    if (unresolvedDirectInvoiceIdRef.current || submittingRef.current) return;
+    if (pendingInvoiceSaveRef.current
+        && pendingInvoiceSaveRef.current.args.p_branch_id !== currentBranchId) {
+      toast.error(lang === "ar"
+        ? "الفاتورة المعلّقة تخص فرعًا آخر. أعد فتح الشاشة من الفرع نفسه."
+        : "The pending invoice belongs to another branch. Reopen this screen in that branch.");
+      return;
+    }
+    if (!pendingStorageKeyValue || !pendingStorageReadyRef.current) {
+      toast.error(lang === "ar"
+        ? "تعذّر تجهيز هوية إعادة المحاولة. أعد فتح الشاشة ثم حاول مرة أخرى."
+        : "Could not prepare the retry identity. Reopen this screen and try again.");
+      return;
+    }
+    if (couponInfo && (couponLoading || couponQuoteStale)) {
+      toast.error(lang === "ar"
+        ? "جارٍ إعادة تسعير الكوبون على الأساس الجديد. انتظر النتيجة قبل الحفظ."
+        : "The coupon is being re-quoted against the new base. Wait for the result before saving.");
+      return;
+    }
+    submittingRef.current = true;
+    setSaving(true);
+    let operationStarted = false;
+    try {
+      let operation = pendingInvoiceSaveRef.current;
+      if (!operation) {
+        if (!branchSelectionReady || !currentBranchId) { toast.error(t("selectBranch")); return; }
+        const { data: patientInBranch } = await supabase.from("patients").select("id").eq("id", patientId).eq("branch_id", currentBranchId).maybeSingle();
+        if (!patientId || !patientInBranch) { toast.error(t("selectPatient")); return; }
+        const billableItems = items.filter((it) => it.description_en.trim());
+        if (billableItems.length === 0) { toast.error(t("addAtLeastOneItem")); return; }
+        const collectAmountValue = +(Number(collectAmount) || 0).toFixed(2);
+        const willCollect = collectNow && status === "pending";
+        let resolvedCollectionMode = collectionMode;
+        if (willCollect) {
+          if (collectAmountValue <= 0) { toast.error(t("amountRequired")); return; }
+          if (collectMethod === "wallet") {
+            if (collectWalletBalance === null) { toast.error(t("walletBalanceLoading")); return; }
+            if (collectAmountValue > collectWalletBalance + 0.009) { toast.error(t("walletInsufficient")); return; }
+          } else if (typeof (supabase as any).rpc === "function") {
+            if (!resolvedCollectionMode && !collectionModeFailed) {
+              const modeRes = await (supabase as any).rpc("fn_treasury_collection_mode", { _branch_id: currentBranchId });
+              if (modeRes?.error) {
+                toast.error(lang === "ar" ? "تعذّر تحديد مسار التحصيل" : "Could not determine the collection path");
+                return;
+              }
+              resolvedCollectionMode = modeRes?.data === "drawer" ? "drawer" : "legacy";
+              setCollectionMode(resolvedCollectionMode);
+            } else if (collectionModeFailed) {
+              toast.error(lang === "ar" ? "تعذّر تحديد مسار التحصيل" : "Could not determine the collection path");
+              return;
+            }
+          }
+        }
+
+        const grossPerLine = billableItems.map((it) => (Number(it.quantity) || 0) * (Number(it.unit_price) || 0));
+        let perLineCovered: number[];
+        let perLineRuleId: (string | null)[];
+        if (insuranceCompanyId && activeContract && !manualOverride) {
+          const raw = billableItems.map((it, i) => ({ it, cov: lineCoverage[items.indexOf(it)] }));
+          perLineCovered = raw.map(({ cov }) => Number(cov?.covered_amount) || 0);
+          perLineRuleId = raw.map(({ cov }) => cov?.rule_id ?? null);
+          const sum = +perLineCovered.reduce((a, b) => a + b, 0).toFixed(2);
+          const drift = +(claimAmount - sum).toFixed(2);
+          if (drift !== 0) {
+            for (let i = perLineCovered.length - 1; i >= 0; i--) {
+              if (grossPerLine[i] > 0) { perLineCovered[i] = +(perLineCovered[i] + drift).toFixed(2); break; }
+            }
+          }
+        } else if (insuranceCompanyId && claimAmount > 0) {
+          perLineCovered = distributeClaim(grossPerLine, claimAmount);
+          perLineRuleId = grossPerLine.map(() => null);
+        } else {
+          perLineCovered = grossPerLine.map(() => 0);
+          perLineRuleId = grossPerLine.map(() => null);
+        }
+
+        const invoiceItems = billableItems.map((it, i) => ({
+          item_type: it.item_type,
+          product_id: it.product_id ?? null,
+          description_en: it.description_en,
+          description_ar: it.description_ar || null,
+          quantity: Number(it.quantity) || 1,
+          unit_price: Number(it.unit_price) || 0,
+          insurance_covered_amount: perLineCovered[i] || 0,
+          insurance_rule_id: perLineRuleId[i] ?? null,
+        }));
+        operation = {
+          args: {
+            p_request_id: crypto.randomUUID(),
+            p_patient_id: patientId,
+            p_branch_id: currentBranchId,
+            p_invoice_date: date,
+            p_status: status,
+            p_notes: notes || null,
+            p_doctor_id: doctorId || null,
+            p_insurance_company_id: insuranceCompanyId || null,
+            p_manual_discount: discount,
+            p_tax_pct: Number(taxPct) || 0,
+            p_claim_amount: insuranceCompanyId ? claimAmount : 0,
+            p_coupon_id: couponInfo?.id ?? null,
+            p_items: invoiceItems,
+          },
+          willCollect,
+          collectionMode: resolvedCollectionMode ?? "legacy",
+          collectAmount: collectAmountValue,
+          collectMethod,
+          collectRef,
+          collectWalletBalance,
+        };
+      }
+
+      if (!writePendingState(pendingStorageKeyValue, {
+        invoiceSave: operation,
+        collection: null,
+        unresolvedDirectInvoiceId: null,
+      })) {
+        toast.error(lang === "ar"
+          ? "تعذّر حفظ هوية العملية قبل الإرسال، لذلك لم تُنشأ فاتورة."
+          : "The operation identity could not be saved before sending, so no invoice was created.");
+        return;
+      }
+      pendingInvoiceSaveRef.current = operation;
+      setPendingInvoiceSave(operation);
+      operationStarted = true;
+      const { data: inv, error } = await createInvoiceAtomic(operation.args);
+      if (error || !inv?.ok) {
+        if (!error?.code) {
+          toast.error(lang === "ar"
+            ? "نتيجة حفظ الفاتورة غير مؤكدة. إعادة المحاولة تستخدم نفس معرّف العملية لمنع التكرار."
+            : "The invoice save result is unconfirmed. Retrying uses the same operation identity to prevent duplication.");
+          return;
+        }
+        pendingInvoiceSaveRef.current = null;
+        setPendingInvoiceSave(null);
+        clearPendingState(pendingStorageKeyValue);
+        toast.error(error?.message ?? "Failed");
+        return;
+      }
+      pendingInvoiceSaveRef.current = null;
+      setPendingInvoiceSave(null);
+      clearPendingState(pendingStorageKeyValue);
+
+      if (operation.args.p_status !== "draft" && operation.args.p_items.some((it) => it.item_type === "product" && it.product_id)) {
+        const { error: inventoryError } = await supabase.rpc("consume_invoice_products", { p_invoice_id: inv.invoice_id });
+        if (inventoryError) toast.error(inventoryError.message);
+        else notifyDataChange("inventory");
+      }
+
+      let paymentFailed = false;
+      let paymentFailureCopy: string | null = null;
+      if (operation.willCollect) {
+        if (operation.collectMethod !== "wallet" && operation.collectionMode === "drawer") {
+          const pending: PendingDrawerCollection = {
+            invoiceId: inv.invoice_id,
+            branchId: operation.args.p_branch_id,
+            patientId: operation.args.p_patient_id,
+            paymentDate: operation.args.p_invoice_date,
+            splits: [{
+              amount: operation.collectAmount,
+              payment_method: operation.collectMethod,
+              reference_number: operation.collectRef || null,
+              notes: null,
+            }],
+            key: crypto.randomUUID(),
+            requestId: crypto.randomUUID(),
+          };
+          if (!writePendingState(pendingStorageKeyValue, {
+            invoiceSave: null,
+            collection: pending,
+            unresolvedDirectInvoiceId: null,
+          })) {
+            paymentFailed = true;
+            paymentFailureCopy = lang === "ar"
+              ? "تم حفظ الفاتورة، لكن لم يبدأ التحصيل لأن هوية إعادة المحاولة لم تُحفظ. حصّل من شاشة المدفوعات."
+              : "The invoice is saved, but collection did not start because the retry identity could not be saved. Collect from Payments.";
+          } else {
+            pendingCollectionRef.current = pending;
+            setPendingCollection(pending);
+            try {
+              const { error: paymentError } = await collectDrawerPayment({
+                _branch_id: pending.branchId,
+                _patient_id: pending.patientId,
+                _invoice_id: pending.invoiceId,
+                _splits: pending.splits,
+                _idempotency_key: pending.key,
+                _request_id: pending.requestId,
+                _payment_date: pending.paymentDate,
+                _shift_id: null,
+                _notes: null,
+              });
+              if (paymentError) {
+                paymentFailed = true;
+                paymentFailureCopy = collectionRefusal(paymentError.message, lang);
+              } else {
+                pendingCollectionRef.current = null;
+                setPendingCollection(null);
+                notifyDataChange("payments");
+              }
+            } catch (error) {
+              paymentFailed = true;
+              paymentFailureCopy = collectionRefusal(error instanceof Error ? error.message : null, lang);
+            }
+          }
+        } else {
+          const ambiguousCopy = lang === "ar"
+            ? "تم حفظ الفاتورة، لكن نتيجة الدفع غير مؤكدة. راجع المدفوعات قبل تحصيل المبلغ مرة أخرى."
+            : "The invoice is saved, but the payment result is unconfirmed. Review Payments before collecting again.";
+          if (!writePendingState(pendingStorageKeyValue, {
+            invoiceSave: null,
+            collection: null,
+            unresolvedDirectInvoiceId: inv.invoice_id,
+          })) {
+            paymentFailed = true;
+            paymentFailureCopy = lang === "ar"
+              ? "تم حفظ الفاتورة، لكن لم يبدأ الدفع لأن حالة المراجعة لم تُحفظ. سجّل الدفع من شاشة المدفوعات."
+              : "The invoice is saved, but payment did not start because the review state could not be saved. Record it from Payments.";
+          } else {
+            unresolvedDirectInvoiceIdRef.current = inv.invoice_id;
+            setUnresolvedDirectInvoiceId(inv.invoice_id);
+            try {
+              const { error: paymentError } = await supabase.from("payments").insert([buildPaymentRow({
+                patientId: operation.args.p_patient_id,
+                invoiceId: inv.invoice_id,
+                branchId: operation.args.p_branch_id,
+                date: operation.args.p_invoice_date,
+                amount: operation.collectAmount,
+                method: operation.collectMethod,
+                reference: operation.collectRef,
+                receivedBy: user?.id ?? null,
+              })] as any);
+              if (paymentError) {
+                paymentFailed = true;
+                if (operation.collectMethod === "wallet" && isWalletShortfall(paymentError)) {
+                  paymentFailureCopy = t("walletInsufficient");
+                  unresolvedDirectInvoiceIdRef.current = null;
+                  setUnresolvedDirectInvoiceId(null);
+                  clearPendingState(pendingStorageKeyValue);
+                } else if (paymentError.code) {
+                  paymentFailureCopy = t("paymentNotRecorded");
+                  unresolvedDirectInvoiceIdRef.current = null;
+                  setUnresolvedDirectInvoiceId(null);
+                  clearPendingState(pendingStorageKeyValue);
+                } else {
+                  paymentFailureCopy = ambiguousCopy;
+                }
+              } else {
+                unresolvedDirectInvoiceIdRef.current = null;
+                setUnresolvedDirectInvoiceId(null);
+                clearPendingState(pendingStorageKeyValue);
+                notifyDataChange("payments");
+              }
+            } catch {
+              paymentFailed = true;
+              paymentFailureCopy = ambiguousCopy;
+            }
+          }
+        }
+      }
+
+      if (collectNow && operation.args.p_status === "draft") toast.info(t("draftSavedNoPayment"));
+      const num = String(inv.invoice_number ?? "");
+      const isTemp = !num || /^TMP[-_]/i.test(num);
+      toast.success(isTemp ? (t("invoice") + " " + (t("save") ?? "created")) : `${t("invoice")} ${num}`);
+      if (paymentFailed) {
+        toast.error(paymentFailureCopy ?? t("paymentNotRecorded"));
+        if (pendingCollectionRef.current || unresolvedDirectInvoiceIdRef.current) return;
+      }
+      finishSavedInvoice(inv.invoice_id);
+    } catch (error) {
+      if (operationStarted && pendingInvoiceSaveRef.current) {
+        toast.error(lang === "ar"
+          ? "نتيجة حفظ الفاتورة غير مؤكدة. إعادة المحاولة تستخدم نفس معرّف العملية لمنع التكرار."
+          : "The invoice save result is unconfirmed. Retrying uses the same operation identity to prevent duplication.");
+      } else {
+        toast.error(error instanceof Error ? error.message : "Failed");
+      }
+    } finally {
+      setSaving(false);
+      submittingRef.current = false;
+    }
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={(nextOpen) => {
+      if (!nextOpen && submittingRef.current) {
+        toast.info(lang === "ar" ? "انتظر حتى ينتهي حفظ الفاتورة." : "Wait until the invoice finishes saving.");
+        return;
+      }
+      if (!nextOpen && pendingInvoiceSaveRef.current) {
+        toast.error(lang === "ar"
+          ? "نتيجة حفظ الفاتورة غير مؤكدة. أعد المحاولة بنفس معرّف العملية قبل الإغلاق."
+          : "The invoice save result is unconfirmed. Retry with the same operation identity before closing.");
+        return;
+      }
+      if (!nextOpen && (pendingCollectionRef.current || unresolvedDirectInvoiceIdRef.current)) {
+        toast.error(lang === "ar"
+          ? pendingCollectionRef.current
+            ? "تم حفظ الفاتورة، لكن نتيجة التحصيل غير مؤكدة. أعد المحاولة أو أغلق بعد مراجعة المدفوعات."
+            : "تم حفظ الفاتورة، لكن نتيجة الدفع غير مؤكدة. راجع المدفوعات ثم استخدم زر الإغلاق."
+          : pendingCollectionRef.current
+            ? "The invoice is saved, but the collection result is unconfirmed. Retry it or close only after reviewing payments."
+            : "The invoice is saved, but the payment result is unconfirmed. Review Payments, then use the close button.");
+        return;
+      }
+      onOpenChange(nextOpen);
+    }}>
       <DialogContent className="flex max-h-[90vh] max-w-3xl flex-col gap-0 overflow-hidden p-0">
         <DialogHeader className="border-b border-border px-6 py-4"><DialogTitle>{t("newInvoice")}</DialogTitle></DialogHeader>
 
@@ -860,11 +1317,17 @@ export function CreateInvoiceDialog({
               <Input
                 className="h-9 flex-1"
                 value={couponCode}
-                onChange={(e) => { setCouponCode(e.target.value); if (couponInfo) setCouponInfo(null); }}
+                onChange={(e) => {
+                  setCouponCode(e.target.value);
+                  if (couponInfo) {
+                    setCouponInfo(null);
+                    setCouponQuotedBase(null);
+                  }
+                }}
                 placeholder={lang === "ar" ? "أدخل الكود" : "Enter code"}
               />
               {couponInfo ? (
-                <Button type="button" size="sm" variant="ghost" onClick={() => { setCouponInfo(null); setCouponCode(""); }}>{lang === "ar" ? "إزالة" : "Remove"}</Button>
+                <Button type="button" size="sm" variant="ghost" onClick={() => { setCouponInfo(null); setCouponQuotedBase(null); setCouponCode(""); }}>{lang === "ar" ? "إزالة" : "Remove"}</Button>
               ) : (
                 <Button type="button" size="sm" variant="outline" disabled={couponLoading || !couponCode.trim()} onClick={applyCoupon}>{lang === "ar" ? "تطبيق" : "Apply"}</Button>
               )}
@@ -985,15 +1448,77 @@ export function CreateInvoiceDialog({
         </div>
         </div>
 
+        {(pendingInvoiceSave || pendingCollection || unresolvedDirectInvoiceId) && (
+          <div className="bg-warning/10 px-6 py-3 text-sm text-foreground" role="alert">
+            {lang === "ar"
+              ? pendingInvoiceSave
+                ? "نتيجة حفظ الفاتورة غير مؤكدة. إعادة المحاولة تستخدم نفس معرّف العملية لمنع إنشاء فاتورة مكررة."
+                : pendingCollection
+                  ? "الفاتورة محفوظة والتحصيل غير مؤكد. إعادة المحاولة تستخدم نفس معرّف العملية لمنع أي تكرار."
+                  : "الفاتورة محفوظة ونتيجة الدفع غير مؤكدة. راجع المدفوعات قبل تحصيل المبلغ مرة أخرى؛ الإعادة التلقائية غير آمنة هنا."
+              : pendingInvoiceSave
+                ? "The invoice save result is unconfirmed. Retrying uses the same operation identity to prevent a duplicate invoice."
+                : pendingCollection
+                  ? "The invoice is saved and collection is unconfirmed. Retrying uses the same operation identity to prevent duplication."
+                  : "The invoice is saved and the payment result is unconfirmed. Review Payments before collecting again; automatic retry is not safe here."}
+          </div>
+        )}
         <DialogFooter className="border-t border-border px-6 py-4">
-          <Button type="button" variant="ghost" onClick={() => onOpenChange(false)} disabled={saving}>{t("cancel")}</Button>
-          <Button type="button" variant="outline" onClick={() => save("draft")} disabled={saving}>{t("saveDraft")}</Button>
-          <Button
-            type="button"
-            className="gradient-primary text-primary-foreground"
-            onClick={() => save("pending")}
-            disabled={saving || (collectNow && collectMethod === "wallet" && collectWalletBalance === null)}
-          >{collectNow ? t("saveAndCollect") : t("save")}</Button>
+          {pendingInvoiceSave ? (
+            <Button
+              type="button"
+              className="bg-primary text-primary-foreground hover:bg-primary/90"
+              onClick={() => save("pending")}
+              disabled={saving || !pendingStorageReady}
+            >{lang === "ar" ? "إعادة محاولة حفظ الفاتورة" : "Retry invoice save"}</Button>
+          ) : pendingCollection || unresolvedDirectInvoiceId ? (
+            <>
+              <Button type="button" variant="outline" disabled={saving || !pendingStorageReady} onClick={() => {
+                const invoiceId = pendingCollectionRef.current?.invoiceId ?? unresolvedDirectInvoiceIdRef.current;
+                if (invoiceId) finishSavedInvoice(invoiceId);
+              }}>
+                {lang === "ar" ? "إغلاق ومراجعة لاحقًا" : "Close and review later"}
+              </Button>
+              {pendingCollection && (
+                <Button
+                  type="button"
+                  className="bg-primary text-primary-foreground hover:bg-primary/90"
+                  onClick={() => save("pending")}
+                  disabled={saving || !pendingStorageReady}
+                >{lang === "ar" ? "إعادة محاولة التحصيل" : "Retry collection"}</Button>
+              )}
+            </>
+          ) : (
+            <>
+              <Button type="button" variant="ghost" onClick={() => {
+                if (pendingCollectionRef.current) {
+                  toast.error(lang === "ar"
+                    ? "راجع نتيجة التحصيل قبل إغلاق الفاتورة."
+                    : "Review the collection result before closing this invoice.");
+                  return;
+                }
+                onOpenChange(false);
+              }} disabled={saving}>{t("cancel")}</Button>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => save("draft")}
+                disabled={saving || !pendingStorageReady || couponLoading || couponQuoteStale}
+              >{t("saveDraft")}</Button>
+              <Button
+                type="button"
+                className="gradient-primary text-primary-foreground"
+                onClick={() => save("pending")}
+                disabled={
+                  saving
+                  || !pendingStorageReady
+                  || couponLoading
+                  || couponQuoteStale
+                  || (collectNow && collectMethod === "wallet" && collectWalletBalance === null)
+                }
+              >{collectNow ? t("saveAndCollect") : t("save")}</Button>
+            </>
+          )}
         </DialogFooter>
       </DialogContent>
     </Dialog>

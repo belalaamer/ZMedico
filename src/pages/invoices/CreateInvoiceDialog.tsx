@@ -781,7 +781,9 @@ export function CreateInvoiceDialog({
 
         const invoiceItems = billableItems.map((it, i) => ({
           item_type: it.item_type,
-          product_id: it.product_id ?? null,
+          // invoice_items.product_id references products only; a service or
+          // procedure line is identified by item_type and its stored description.
+          product_id: it.item_type === "product" ? (it.product_id ?? null) : null,
           description_en: it.description_en,
           description_ar: it.description_ar || null,
           quantity: Number(it.quantity) || 1,

@@ -10,6 +10,7 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "
 import { AlertTriangle, ArrowDownToLine, ArrowUpFromLine, Banknote, HandCoins, Lock, RefreshCw, ShieldAlert, Unlock } from "lucide-react";
 import { useI18n } from "@/contexts/I18nContext";
 import { useBranch } from "@/contexts/BranchContext";
+import { useAuthorization } from "@/lib/authz/useAuthorization";
 import { supabase } from "@/integrations/supabase/client";
 import { useDataSync } from "@/lib/dataSync";
 import { deskFailure, type DeskFailureCopy } from "@/lib/deskFailure";
@@ -119,6 +120,11 @@ export default function Shift() {
   const { t, lang } = useI18n();
   const ar = lang === "ar";
   const { currentBranchId, branchSelectionReady } = useBranch();
+  const { authz, loading: authzLoading } = useAuthorization("Shift");
+  const canSettle = authz.can("treasury.shift.settle");
+  // Strict role membership: an admin is not the system owner and does not get
+  // the branch-wide shift desk by this identity alone.
+  const isSystemOwner = authz.holdsAnyRole("system_owner");
   const [rows, setRows] = useState<ShiftRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [failure, setFailure] = useState<DeskFailureCopy | null>(null);
@@ -135,7 +141,12 @@ export default function Shift() {
     }
     setLoading(true);
     setFailure(null);
-    const { data, error } = await (supabase as any).rpc("fn_treasury_shift_state_v2", { _branch_id: branchId });
+    // The desk is scoped to the caller's own custody; settlers also receive
+    // closed shifts that still need settlement, and nothing else.
+    const { data, error } = await (supabase as any).rpc("fn_treasury_shift_state_v2", {
+      _branch_id: branchId,
+      _only_mine: true,
+    });
     if (requestId !== loadRequestRef.current) return;
     setLoading(false);
     if (error) {
@@ -167,6 +178,11 @@ export default function Shift() {
               ? "اعُدّ الدرج عند الفتح وعند التسليم. الأرقام التي تظهر هنا تحسبها الدفاتر، لا المتصفح."
               : "Count the drawer when you open it and when you hand it over. Every number here is computed by the books, not the browser."}
           </p>
+          <p className="text-xs text-muted-foreground">
+            {isSystemOwner
+              ? (ar ? "تظهر لك كل الخزائن كمالك النظام." : "All tills are shown to you as the system owner.")
+              : (ar ? "تظهر هنا خزنتك فقط." : "Only your own till is shown here.")}
+          </p>
         </div>
         <Button variant="outline" onClick={() => void load()} disabled={loading}>
           <RefreshCw className={`me-2 size-4 ${loading ? "animate-spin" : ""}`} />
@@ -193,7 +209,13 @@ export default function Shift() {
 
       {!failure && !loading && rows.length === 0 && (
         <Card className="p-8 shadow-card text-center text-sm text-muted-foreground">
-          {ar ? "لا توجد خزائن لهذا الفرع." : "This branch has no treasuries yet."}
+          {authzLoading
+            ? t("loading")
+            : isSystemOwner
+              ? (ar ? "لا توجد خزائن نقدية في هذا الفرع." : "This branch has no cash tills.")
+              : canSettle
+                ? (ar ? "لا توجد عهد بانتظار التسوية." : "No custody is awaiting settlement.")
+                : (ar ? "لا توجد خزنة نقدية مخصصة لك في هذا الفرع." : "No cash treasury is assigned to you in this branch.")}
         </Card>
       )}
 

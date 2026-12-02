@@ -93,9 +93,35 @@ async function gotoStable(page: Page, path: string) {
 async function measureOverflow(page: Page) {
   return page.evaluate(() => {
     const de = document.documentElement;
+    const main = document.querySelector<HTMLElement>("main");
+    const mainRect = main?.getBoundingClientRect();
+    const offenders = main && mainRect
+      ? Array.from(main.querySelectorAll<HTMLElement>("*"))
+          .map((el) => {
+            const rect = el.getBoundingClientRect();
+            const style = getComputedStyle(el);
+            return {
+              tag: el.tagName.toLowerCase(),
+              cls: typeof el.className === "string" ? el.className.slice(0, 90) : "",
+              right: Math.round(rect.right),
+              width: Math.round(rect.width),
+              over: el.scrollWidth - el.clientWidth,
+              overflowX: style.overflowX,
+            };
+          })
+          .filter((x) =>
+            (x.right > Math.round(mainRect.right) + 1 || x.over > 1)
+            && (x.overflowX === "visible" || x.overflowX === "clip")
+            && x.width > 0
+          )
+          .slice(0, 4)
+      : [];
     return {
       scrollW: de.scrollWidth,
       clientW: de.clientWidth,
+      mainScrollW: main?.scrollWidth ?? 0,
+      mainClientW: main?.clientWidth ?? 0,
+      offenders,
       dir: de.dir,
       lang: de.lang,
     };
@@ -112,6 +138,14 @@ test.describe("ZMedico mobile smoke @mobile", () => {
         m.scrollW,
         `Horizontal overflow on ${route}: scrollWidth=${m.scrollW} > clientWidth=${m.clientW}`,
       ).toBeLessThanOrEqual(m.clientW + 1);
+
+      // The page's real scroll container is <main>, not <body>: overflow-y:auto
+      // makes its x-axis auto even with the mobile body overflow-x:hidden. A
+      // wide card/chart here is what a phone can pan, so measure it directly.
+      expect(
+        m.mainScrollW,
+        `Main horizontal overflow on ${route}: mainScrollWidth=${m.mainScrollW} > mainClientWidth=${m.mainClientW} offenders=${JSON.stringify(m.offenders)}`,
+      ).toBeLessThanOrEqual(m.mainClientW + 1);
 
       expect(m.dir, `RTL lost on ${route}`).toBe("rtl");
       expect(m.lang, `lang not Arabic on ${route}`).toMatch(/^ar/i);

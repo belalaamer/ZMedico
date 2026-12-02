@@ -4,6 +4,7 @@ import { ChevronDown, Pencil } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { NumberInput } from "@/components/ui/number-input";
+import { Switch } from "@/components/ui/switch";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -93,6 +94,8 @@ type InvoiceSaveOperation = {
   collectMethod: PaymentMethod;
   collectRef: string;
   collectWalletBalance: number | null;
+  collectMethod2?: PaymentMethod | null;
+  collectAmount2?: number;
 };
 
 type PersistedPendingInvoiceState = {
@@ -235,6 +238,9 @@ export function CreateInvoiceDialog({
   const [collectNow, setCollectNow] = useState(false);
   const [collectAmount, setCollectAmount] = useState<number>(0);
   const [collectMethod, setCollectMethod] = useState<PaymentMethod>("cash");
+  const [collectSplit, setCollectSplit] = useState(false);
+  const [collectMethod2, setCollectMethod2] = useState<PaymentMethod>("card");
+  const [collectAmount2, setCollectAmount2] = useState<number>(0);
   const [collectRef, setCollectRef] = useState("");
   const [collectWalletBalance, setCollectWalletBalance] = useState<number | null>(null);
   const [collectionMode, setCollectionMode] = useState<"drawer" | "legacy" | null>(null);
@@ -270,6 +276,7 @@ export function CreateInvoiceDialog({
     setCouponCode(""); setCouponInfo(null); setCouponQuotedBase(null); setCouponLoading(false);
     setShowAdvanced(false);
     setCollectNow(false); setCollectAmount(0); setCollectMethod("cash"); setCollectRef("");
+    setCollectSplit(false); setCollectMethod2("card"); setCollectAmount2(0);
     setCollectWalletBalance(null); setCollectionMode(null); setCollectionModeFailed(false);
     collectAmountEdited.current = false;
   };
@@ -281,6 +288,7 @@ export function CreateInvoiceDialog({
     if (submittingRef.current) return;
     if (pendingInvoiceSaveRef.current || pendingCollectionRef.current || unresolvedDirectInvoiceIdRef.current) {
       setCollectNow(false); setCollectAmount(0); setCollectMethod("cash"); setCollectRef("");
+      setCollectSplit(false); setCollectMethod2("card"); setCollectAmount2(0);
       setCollectWalletBalance(null); setCollectionMode(null); setCollectionModeFailed(false);
       collectAmountEdited.current = false;
       return;
@@ -491,6 +499,8 @@ export function CreateInvoiceDialog({
   const taxBase = subtotal - discount - couponDiscount;
   const tax = useMemo(() => +(taxBase * (Number(taxPct)||0) / 100).toFixed(2), [taxBase, taxPct]);
   const total = +(subtotal - discount - couponDiscount + tax).toFixed(2);
+  const collectSplitEnabled = collectSplit && collectMethod !== "wallet";
+  const collectTotal = +(Number(collectAmount) + (collectSplitEnabled ? Number(collectAmount2) : 0)).toFixed(2);
 
   // Recompute per-line coverage whenever items / contract change. Keeps invoice_items
   // audit amounts in lockstep with the contract resolver.
@@ -758,10 +768,21 @@ export function CreateInvoiceDialog({
         const billableItems = items.filter((it) => it.description_en.trim());
         if (billableItems.length === 0) { toast.error(t("addAtLeastOneItem")); return; }
         const collectAmountValue = +(Number(collectAmount) || 0).toFixed(2);
+        const splitOn = collectSplit && collectMethod !== "wallet" && collectMethod2 !== "wallet";
+        const collectAmount2Value = splitOn ? +(Number(collectAmount2) || 0).toFixed(2) : 0;
+        const collectTotalValue = +(collectAmountValue + collectAmount2Value).toFixed(2);
         const willCollect = collectNow && status === "pending";
         let resolvedCollectionMode = collectionMode;
         if (willCollect) {
           if (collectAmountValue <= 0) { toast.error(t("amountRequired")); return; }
+          if (splitOn) {
+            if (collectMethod === collectMethod2) {
+              toast.error(lang === "ar" ? "اختاري طريقتين مختلفتين للدفع." : "Choose two different payment methods.");
+              return;
+            }
+            if (collectAmount2Value <= 0) { toast.error(t("bothMethodsRequired")); return; }
+            if (collectTotalValue > Math.max(0, patientShare) + 0.009) { toast.error(t("splitSumExceeds")); return; }
+          }
           if (collectMethod === "wallet") {
             if (collectWalletBalance === null) { toast.error(t("walletBalanceLoading")); return; }
             if (collectAmountValue > collectWalletBalance + 0.009) { toast.error(t("walletInsufficient")); return; }
@@ -837,6 +858,8 @@ export function CreateInvoiceDialog({
           collectMethod,
           collectRef,
           collectWalletBalance,
+          collectMethod2: splitOn ? collectMethod2 : null,
+          collectAmount2: splitOn ? collectAmount2Value : 0,
         };
       }
 
@@ -886,12 +909,22 @@ export function CreateInvoiceDialog({
             branchId: operation.args.p_branch_id,
             patientId: operation.args.p_patient_id,
             paymentDate: operation.args.p_invoice_date,
-            splits: [{
-              amount: operation.collectAmount,
-              payment_method: operation.collectMethod,
-              reference_number: operation.collectRef || null,
-              notes: null,
-            }],
+            splits: [
+              {
+                amount: operation.collectAmount,
+                payment_method: operation.collectMethod,
+                reference_number: operation.collectRef || null,
+                notes: null,
+              },
+              ...(operation.collectMethod2 && operation.collectAmount2
+                ? [{
+                    amount: operation.collectAmount2,
+                    payment_method: operation.collectMethod2,
+                    reference_number: operation.collectRef || null,
+                    notes: null,
+                  }]
+                : []),
+            ],
             key: crypto.randomUUID(),
             requestId: crypto.randomUUID(),
           };
@@ -949,16 +982,31 @@ export function CreateInvoiceDialog({
             unresolvedDirectInvoiceIdRef.current = inv.invoice_id;
             setUnresolvedDirectInvoiceId(inv.invoice_id);
             try {
-              const { error: paymentError } = await supabase.from("payments").insert([buildPaymentRow({
-                patientId: operation.args.p_patient_id,
-                invoiceId: inv.invoice_id,
-                branchId: operation.args.p_branch_id,
-                date: operation.args.p_invoice_date,
-                amount: operation.collectAmount,
-                method: operation.collectMethod,
-                reference: operation.collectRef,
-                receivedBy: user?.id ?? null,
-              })] as any);
+              const directRows = [
+                buildPaymentRow({
+                  patientId: operation.args.p_patient_id,
+                  invoiceId: inv.invoice_id,
+                  branchId: operation.args.p_branch_id,
+                  date: operation.args.p_invoice_date,
+                  amount: operation.collectAmount,
+                  method: operation.collectMethod,
+                  reference: operation.collectRef,
+                  receivedBy: user?.id ?? null,
+                }),
+                ...(operation.collectMethod2 && operation.collectAmount2
+                  ? [buildPaymentRow({
+                      patientId: operation.args.p_patient_id,
+                      invoiceId: inv.invoice_id,
+                      branchId: operation.args.p_branch_id,
+                      date: operation.args.p_invoice_date,
+                      amount: operation.collectAmount2,
+                      method: operation.collectMethod2,
+                      reference: operation.collectRef,
+                      receivedBy: user?.id ?? null,
+                    })]
+                  : []),
+              ];
+              const { error: paymentError } = await supabase.from("payments").insert(directRows as any);
               if (paymentError) {
                 paymentFailed = true;
                 if (operation.collectMethod === "wallet" && isWalletShortfall(paymentError)) {
@@ -1447,7 +1495,16 @@ export function CreateInvoiceDialog({
               </div>
               <div className="space-y-2">
                 <Label>{t("method")}</Label>
-                <Select value={collectMethod} onValueChange={(v) => setCollectMethod(v as PaymentMethod)}>
+                <Select value={collectMethod} onValueChange={(v) => {
+                  const method = v as PaymentMethod;
+                  if (method === "wallet") {
+                    setCollectSplit(false);
+                    setCollectAmount2(0);
+                  } else if (collectSplit && method === collectMethod2) {
+                    setCollectMethod2(method === "card" ? "cash" : "card");
+                  }
+                  setCollectMethod(method);
+                }}>
                   <SelectTrigger><SelectValue /></SelectTrigger>
                   <SelectContent>
                     <SelectItem value="cash">{t("cash")}</SelectItem>
@@ -1469,6 +1526,58 @@ export function CreateInvoiceDialog({
                 <Label>{t("referenceNumber")}</Label>
                 <Input dir="auto" value={collectRef} onChange={(e) => setCollectRef(e.target.value)} maxLength={60} />
               </div>
+              <div className="sm:col-span-3 flex items-center justify-between rounded-md border border-border px-3 py-2">
+                <div>
+                  <Label htmlFor="collect-split-toggle" className="cursor-pointer">{t("splitPayment")}</Label>
+                  <p className="text-[11px] text-muted-foreground">
+                    {lang === "ar" ? "اجمع نقدي مع بطاقة أو تحويل في نفس التحصيل." : "Combine cash with card or transfer in one collection."}
+                  </p>
+                </div>
+                <Switch
+                  id="collect-split-toggle"
+                  checked={collectSplit}
+                  disabled={collectMethod === "wallet"}
+                  onCheckedChange={(v) => {
+                    collectAmountEdited.current = true;
+                    setCollectSplit(v);
+                    if (v) {
+                      setCollectMethod2(collectMethod === "card" ? "cash" : "card");
+                      setCollectAmount2(0);
+                    } else {
+                      setCollectAmount2(0);
+                    }
+                  }}
+                />
+              </div>
+              {collectSplit && (
+                <div className="sm:col-span-3 grid sm:grid-cols-2 gap-3 rounded-md border border-dashed border-border p-3">
+                  <div className="space-y-2">
+                    <Label>{t("method2")}</Label>
+                    <Select value={collectMethod2} onValueChange={(v) => setCollectMethod2(v as PaymentMethod)}>
+                      <SelectTrigger><SelectValue /></SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="cash">{t("cash")}</SelectItem>
+                        <SelectItem value="card">{t("card")}</SelectItem>
+                        <SelectItem value="bank_transfer">{t("bankTransfer")}</SelectItem>
+                        <SelectItem value="insurance">{t("insurance")}</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div className="space-y-2">
+                    <Label>{t("amount")} ({t("method2")})</Label>
+                    <NumberInput
+                      value={collectAmount2}
+                      onChange={(v) => { collectAmountEdited.current = true; setCollectAmount2(Number(v) || 0); }}
+                    />
+                  </div>
+                  <div className="sm:col-span-2 flex justify-between text-xs text-muted-foreground tabular-nums">
+                    <span>{t("remaining")}: {formatMoney(Math.max(0, patientShare - collectTotal), lang)}</span>
+                    <span className={collectTotal > patientShare + 0.009 ? "text-destructive" : ""}>
+                      {t("total")}: {formatMoney(collectTotal, lang)}
+                    </span>
+                  </div>
+                </div>
+              )}
             </div>
           )}
         </div>

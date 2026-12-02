@@ -325,6 +325,35 @@ describe("collecting money on the invoice screen", () => {
     expect(mocks.notifyDataChange).toHaveBeenCalledWith("payments");
   });
 
+  it("collects a cash and card split from the invoice screen", async () => {
+    mocks.rpc.mockImplementation(async (fn: string) => {
+      if (fn === "fn_treasury_collection_mode") return { data: "drawer", error: null };
+      if (fn === "create_invoice_atomic") return invoicesResponse;
+      if (fn === "fn_treasury_payment_collect") return { data: { payment_ids: ["pay-1", "pay-2"] }, error: null };
+      return { data: [], error: null };
+    });
+    const { onSaved, primary } = setup();
+    const row = screen.getByTestId("invoice-item-row");
+    fireEvent.change(within(row).getAllByRole("textbox")[2], { target: { value: "500" } });
+    fireEvent.change(amountInput(), { target: { value: "120" } });
+    fireEvent.change(strip().getAllByRole("textbox")[1], { target: { value: "SPLIT-1" } });
+    fireEvent.click(screen.getByLabelText("splitPayment"));
+    fireEvent.change(strip().getAllByRole("textbox")[2], { target: { value: "80" } });
+    fireEvent.click(primary());
+
+    await waitFor(() => expect(onSaved).toHaveBeenCalledWith("inv-1"));
+    expect(mocks.rpc).toHaveBeenCalledWith(
+      "fn_treasury_payment_collect",
+      expect.objectContaining({
+        _invoice_id: "inv-1",
+        _splits: [
+          { amount: 120, payment_method: "cash", reference_number: "SPLIT-1", notes: null },
+          { amount: 80, payment_method: "card", reference_number: "SPLIT-1", notes: null },
+        ],
+      }),
+    );
+  });
+
   it("keeps the created invoice and reuses the same collection identity after an ambiguous failure", async () => {
     const collectCalls: Array<{
       _idempotency_key: string;

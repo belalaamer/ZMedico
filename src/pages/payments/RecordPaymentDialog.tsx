@@ -15,6 +15,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
 import { useDataSync } from "@/lib/dataSync";
 import { usePatientSearch } from "@/hooks/usePatientSearch";
+import { useShiftGate } from "@/hooks/useShiftGate";
 import { PATIENT_PICKER_LIMIT, patientPickerCopy, pickedPatientLabel, type PatientOption } from "@/lib/patientSearch";
 import { localDateOnly } from "@/lib/localDate";
 import { buildPaymentRow, collectionRefusal, isWalletShortfall } from "@/lib/collectPayment";
@@ -34,6 +35,8 @@ export function RecordPaymentDialog({
   const { t, lang } = useI18n();
   const { currentBranchId, branchSelectionReady } = useBranch();
   const { user } = useAuth();
+  const ensureOpenShift = useShiftGate();
+  const gateRunRef = useRef(0);
 
   // C4: who this payment is for is searched on the server, in this branch, by
   // name or phone -- one page at a time instead of the clinic's newest 500.
@@ -67,6 +70,14 @@ export function RecordPaymentDialog({
   const [collectionMode, setCollectionMode] = useState<"drawer" | "legacy" | null>(null);
   const [collectionModeError, setCollectionModeError] = useState<string | null>(null);
   const collectionKeyRef = useRef<{ key: string; requestId: string } | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const runId = ++gateRunRef.current;
+    void ensureOpenShift().then((ok) => {
+      if (runId === gateRunRef.current && !ok) onOpenChange(false);
+    });
+  }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (!open) return;

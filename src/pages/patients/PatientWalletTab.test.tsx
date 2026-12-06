@@ -8,6 +8,19 @@ const mocks = vi.hoisted(() => ({
   toastError: vi.fn(),
   toastSuccess: vi.fn(),
   inserts: [] as Array<{ table: string; rows: unknown }>,
+  navigate: vi.fn(),
+}));
+
+vi.mock("react-router-dom", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("react-router-dom")>();
+  return {
+    ...actual,
+    useNavigate: () => mocks.navigate,
+    useLocation: () => ({ pathname: "/patients/pat-1", state: null, search: "", hash: "", key: "test" }),
+  };
+});
+vi.mock("@/hooks/useUserRole", () => ({
+  useUserRole: () => ({ roles: [], isAdmin: false, isSystemOwner: false, loading: false }),
 }));
 
 function queryBuilder(table: string): any {
@@ -30,7 +43,7 @@ vi.mock("@/integrations/supabase/client", () => ({
   supabase: { from: (table: string) => queryBuilder(table), rpc: mocks.rpc },
 }));
 vi.mock("@/contexts/I18nContext", () => ({ useI18n: () => ({ t: (s: string) => s, lang: "en" }) }));
-vi.mock("@/contexts/BranchContext", () => ({ useBranch: () => ({ currentBranchId: "branch-1" }) }));
+vi.mock("@/contexts/BranchContext", () => ({ useBranch: () => ({ currentBranchId: "branch-1", branchSelectionReady: true }) }));
 vi.mock("@/contexts/AuthContext", () => ({ useAuth: () => ({ user: { id: "user-1" } }) }));
 vi.mock("@/lib/authz/useAuthorization", () => ({
   useAuthorization: () => ({ authz: { isSuperAdmin: () => false } }),
@@ -82,5 +95,26 @@ describe("PatientWalletTab TopupDialog cutover guard", () => {
       is_wallet_topup: true,
       amount: 50,
     });
+  });
+
+  it("redirects a custodian with no open shift to the till desk before a top-up", async () => {
+    mocks.rpc.mockImplementation(async (fn: string) => {
+      if (fn === "fn_my_till_gate") return { data: [{ has_custody: true, has_open: false }], error: null };
+      if (fn === "fn_treasury_collection_mode") return { data: "drawer", error: null };
+      return { data: null, error: null };
+    });
+    render(<PatientWalletTab patientId="pat-1" />);
+    await waitFor(() => expect(screen.getByRole("button", { name: /topupWallet/i })).toBeInTheDocument());
+
+    fireEvent.click(screen.getByRole("button", { name: /topupWallet/i }));
+
+    await waitFor(() =>
+      expect(mocks.navigate).toHaveBeenCalledWith(
+        "/treasury/shift",
+        expect.objectContaining({
+          state: expect.objectContaining({ zmedicoShiftGate: true }),
+        }),
+      ),
+    );
   });
 });

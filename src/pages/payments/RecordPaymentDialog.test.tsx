@@ -8,7 +8,17 @@ const mocks = vi.hoisted(() => ({
   toastError: vi.fn(),
   toastSuccess: vi.fn(),
   inserts: [] as Array<{ table: string; rows: unknown }>,
+  navigate: vi.fn(),
 }));
+
+vi.mock("react-router-dom", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("react-router-dom")>();
+  return {
+    ...actual,
+    useNavigate: () => mocks.navigate,
+    useLocation: () => ({ pathname: "/payments", state: null, search: "", hash: "", key: "test" }),
+  };
+});
 
 function queryBuilder(table: string): any {
   const api: Record<string, unknown> = {};
@@ -132,5 +142,42 @@ describe("RecordPaymentDialog cutover safety", () => {
     expect(collectCalls).toHaveLength(2);
     expect(collectCalls[1]._idempotency_key).toBe(collectCalls[0]._idempotency_key);
     expect(collectCalls[1]._request_id).toBe(collectCalls[0]._request_id);
+  });
+
+  it("redirects a custodian with no open shift to the till desk before collecting", async () => {
+    mocks.rpc.mockImplementation(async (fn: string) => {
+      if (fn === "fn_my_till_gate") return { data: [{ has_custody: true, has_open: false }], error: null };
+      if (fn === "fn_treasury_collection_mode") return { data: "drawer", error: null };
+      return { data: null, error: null };
+    });
+    const onOpenChange = vi.fn();
+
+    render(<RecordPaymentDialog open onOpenChange={onOpenChange} onSaved={vi.fn()} patientId="pat-1" defaultAmount={100} />);
+
+    await waitFor(() =>
+      expect(mocks.navigate).toHaveBeenCalledWith(
+        "/treasury/shift",
+        expect.objectContaining({
+          state: expect.objectContaining({ zmedicoShiftGate: true }),
+        }),
+      ),
+    );
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+  });
+
+  it("keeps the payment dialog open when the custodian's shift is already open", async () => {
+    mocks.rpc.mockImplementation(async (fn: string) => {
+      if (fn === "fn_my_till_gate") return { data: [{ has_custody: true, has_open: true }], error: null };
+      if (fn === "fn_treasury_collection_mode") return { data: "drawer", error: null };
+      return { data: null, error: null };
+    });
+    const onOpenChange = vi.fn();
+
+    render(<RecordPaymentDialog open onOpenChange={onOpenChange} onSaved={vi.fn()} patientId="pat-1" defaultAmount={100} />);
+
+    await waitFor(() => expect(mocks.rpc).toHaveBeenCalledWith("fn_my_till_gate", { _branch_id: "branch-1" }));
+    await waitFor(() => expect(mocks.rpc).toHaveBeenCalledWith("fn_treasury_collection_mode", { _branch_id: "branch-1" }));
+    expect(mocks.navigate).not.toHaveBeenCalled();
+    expect(onOpenChange).not.toHaveBeenCalled();
   });
 });

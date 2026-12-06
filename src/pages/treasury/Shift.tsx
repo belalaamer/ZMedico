@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { useLocation } from "react-router-dom";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -15,6 +16,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { useDataSync } from "@/lib/dataSync";
 import { deskFailure, type DeskFailureCopy } from "@/lib/deskFailure";
 import { formatMoney, formatDateTime } from "@/lib/format";
+import { SHIFT_GATE_STATE_KEY } from "@/hooks/useShiftGate";
 import { toast } from "sonner";
 import { Can } from "@/components/Can";
 
@@ -121,6 +123,10 @@ export default function Shift() {
   const ar = lang === "ar";
   const { currentBranchId, branchSelectionReady } = useBranch();
   const { authz, loading: authzLoading } = useAuthorization("Shift");
+  const location = useLocation();
+  // A blocked invoice/payment attempt lands here with this marker so the desk
+  // explains why the user is on this screen instead of the dialog they opened.
+  const gateRequired = Boolean((location.state as Record<string, unknown> | null)?.[SHIFT_GATE_STATE_KEY]);
   const canSettle = authz.can("treasury.shift.settle");
   // Strict role membership: an admin is not the system owner and does not get
   // the branch-wide shift desk by this identity alone.
@@ -167,6 +173,7 @@ export default function Shift() {
   useDataSync(["treasury"], () => { void load(); });
 
   const openCount = rows.filter((r) => r.shift_status === "open").length;
+  const pendingSettlement = rows.some((r) => r.last_status === "closed_pending_settlement");
 
   return (
     <div className="space-y-6">
@@ -198,6 +205,30 @@ export default function Shift() {
               <div className="font-semibold text-destructive">{failure.title}</div>
               {failure.description && <div className="text-sm text-muted-foreground">{failure.description}</div>}
               <Button variant="outline" size="sm" onClick={() => void load()}>{ar ? "إعادة المحاولة" : "Try again"}</Button>
+            </div>
+          </div>
+        </Card>
+      )}
+
+      {!failure && !loading && gateRequired && openCount === 0 && (
+        <Card className="p-4 shadow-card border-amber-500/40 bg-amber-500/10">
+          <div className="flex items-start gap-3">
+            <ShieldAlert className="size-5 shrink-0 text-amber-600 mt-0.5" />
+            <div className="space-y-1">
+              <div className="font-semibold">
+                {pendingSettlement
+                  ? (ar ? "الوردية السابقة بانتظار التسوية" : "Your previous shift awaits settlement")
+                  : (ar ? "افتح وردية الخزنة أولًا" : "Open your till shift first")}
+              </div>
+              <div className="text-sm text-muted-foreground">
+                {pendingSettlement
+                  ? (ar
+                    ? "لا يمكن فتح وردية جديدة قبل أن يسوّي المحاسب العهدة. راجعي بطاقة الوردية أدناه؛ بعد التسوية افتحي وردية جديدة ثم أكمل إنشاء الفواتير والتحصيل."
+                    : "A new shift cannot open until an accountant settles the custody. Review the shift card below; after settlement, open a new shift and resume invoices and payments.")
+                  : (ar
+                    ? "إنشاء الفواتير وتسجيل المدفوعات متوقف حتى تفتحي وردية درجك. عدّي النقد الموجود، ثم اضغطي «فتح الوردية» من البطاقة أدناه."
+                    : "Invoices and payments are paused until your drawer shift is open. Count the cash, then open the shift from the card below.")}
+              </div>
             </div>
           </div>
         </Card>

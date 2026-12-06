@@ -20,6 +20,7 @@ import { useDataSync, notifyDataChange } from "@/lib/dataSync";
 import { fetchActiveContract, resolveAllLines, distributeClaim, type LineCoverage, type LineForCoverage } from "@/lib/insuranceContracts";
 import { Badge } from "@/components/ui/badge";
 import { usePatientSearch } from "@/hooks/usePatientSearch";
+import { useShiftGate } from "@/hooks/useShiftGate";
 import {
   PATIENT_PICKER_LIMIT,
   fetchPatientOption,
@@ -195,6 +196,8 @@ export function CreateInvoiceDialog({
   const { t, lang } = useI18n();
   const { currentBranchId, branchSelectionReady, subscription } = useBranch();
   const { user } = useAuth();
+  const ensureOpenShift = useShiftGate();
+  const gateRunRef = useRef(0);
   const [products, setProducts] = useState<any[]>([]);
   const [procedures, setProcedures] = useState<any[]>([]);
   const [services, setServices] = useState<any[]>([]);
@@ -256,6 +259,14 @@ export function CreateInvoiceDialog({
   useEffect(() => {
     if (insuranceCompanyId || couponInfo || (Number(taxPct) || 0) > 0) setShowAdvanced(true);
   }, [insuranceCompanyId, couponInfo, taxPct]);
+
+  useEffect(() => {
+    if (!open) return;
+    const runId = ++gateRunRef.current;
+    void ensureOpenShift().then((ok) => {
+      if (runId === gateRunRef.current && !ok) onOpenChange(false);
+    });
+  }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Closing a dialog that never reached a save must leave no draft behind: the
   // next "new invoice" is a new invoice. A pending save/collection is different —

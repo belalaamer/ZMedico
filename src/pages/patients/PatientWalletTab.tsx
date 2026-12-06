@@ -13,6 +13,7 @@ import { useI18n } from "@/contexts/I18nContext";
 import { useBranch } from "@/contexts/BranchContext";
 import { useAuth } from "@/contexts/AuthContext";
 import { useAuthorization } from "@/lib/authz/useAuthorization";
+import { useShiftGate } from "@/hooks/useShiftGate";
 import { Can } from "@/components/Can";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
@@ -174,6 +175,16 @@ function TopupDialog({
   const [collectionMode, setCollectionMode] = useState<"drawer" | "legacy" | null>(null);
   const [modeUnavailable, setModeUnavailable] = useState(false);
   const submittingRef = useRef(false);
+  const ensureOpenShift = useShiftGate();
+  const gateRunRef = useRef(0);
+
+  useEffect(() => {
+    if (!open) return;
+    const runId = ++gateRunRef.current;
+    void ensureOpenShift().then((ok) => {
+      if (runId === gateRunRef.current && !ok) onOpenChange(false);
+    });
+  }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (!open) return;

@@ -11,7 +11,17 @@ const mocks = vi.hoisted(() => ({
   toastInfo: vi.fn(),
   notifyDataChange: vi.fn(),
   inserts: [] as Array<{ table: string; rows: unknown }>,
+  navigate: vi.fn(),
 }));
+
+vi.mock("react-router-dom", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("react-router-dom")>();
+  return {
+    ...actual,
+    useNavigate: () => mocks.navigate,
+    useLocation: () => ({ pathname: "/invoices", state: null, search: "", hash: "", key: "test" }),
+  };
+});
 
 type Resp = { data?: unknown; error?: { code?: string; message: string } | null };
 let invoicesResponse: Resp = {};
@@ -130,8 +140,7 @@ describe("dialog layout", () => {
   });
 });
 
-describe("service line types", () => {
-  it("collapses the description after a registered service is picked, and re-opens it with the pencil", async () => {
+describe("service line types", () => {  it("collapses the description after a registered service is picked, and re-opens it with the pencil", async () => {
     servicesResponse = {
       data: [{ id: "svc-1", name_en: "Physiotherapy", name_ar: "علاج طبيعي", default_price: 250, is_active: true, deleted_at: null }],
       error: null,
@@ -658,5 +667,27 @@ describe("collecting money on the invoice screen", () => {
     await waitFor(() => expect(onSaved).toHaveBeenCalledWith("inv-1"));
     expect(mocks.inserts).toHaveLength(1);
     expect(window.sessionStorage.getItem(key)).toBeNull();
+  });
+});
+
+describe("shift gate", () => {
+  it("redirects to the till desk when the custodian's drawer is not open", async () => {
+    mocks.rpc.mockImplementation(async (fn: string) => {
+      if (fn === "fn_my_till_gate") return { data: [{ has_custody: true, has_open: false }], error: null };
+      return { data: [], error: null };
+    });
+    const onOpenChange = vi.fn();
+
+    render(<CreateInvoiceDialog open onOpenChange={onOpenChange} onSaved={vi.fn()} presetPatientId="pat-1" />);
+
+    await waitFor(() =>
+      expect(mocks.navigate).toHaveBeenCalledWith(
+        "/treasury/shift",
+        expect.objectContaining({
+          state: expect.objectContaining({ zmedicoShiftGate: true }),
+        }),
+      ),
+    );
+    expect(onOpenChange).toHaveBeenCalledWith(false);
   });
 });

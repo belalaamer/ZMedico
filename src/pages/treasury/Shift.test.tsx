@@ -13,6 +13,15 @@ const mocks = vi.hoisted(() => ({
   holdsAnyRole: vi.fn((_role: string) => false),
 }));
 
+const routerMocks = vi.hoisted(() => ({
+  location: { pathname: "/treasury/shift", state: null as unknown, search: "", hash: "", key: "test" },
+}));
+
+vi.mock("react-router-dom", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("react-router-dom")>();
+  return { ...actual, useLocation: () => routerMocks.location };
+});
+
 vi.mock("@/integrations/supabase/client", () => ({ supabase: { rpc: mocks.rpc, from: mocks.from } }));
 vi.mock("@/contexts/I18nContext", () => ({ useI18n: () => ({ lang: "en", t: (key: string) => key }) }));
 vi.mock("@/contexts/BranchContext", () => ({
@@ -135,6 +144,7 @@ async function mountCloseDialog(till = openRow()) {
 beforeEach(() => {
   vi.clearAllMocks();
   state.rows = [];
+  routerMocks.location.state = null;
   mocks.rpc.mockImplementation(async (name: string) =>
     name === "fn_treasury_shift_state_v2" ? { data: state.rows, error: null } : { error: null },
   );
@@ -439,5 +449,28 @@ describe("a failed read is never mistaken for an empty desk", () => {
     await waitFor(() =>
       expect(mocks.toastError).toHaveBeenCalledWith("You do not have permission to settle shift custody."),
     );
+  });
+});
+
+describe("the blocked invoice/payment handoff", () => {
+  it("explains why the till desk opened when no shift is open", async () => {
+    routerMocks.location.state = { zmedicoShiftGate: true };
+    state.rows = [row()];
+
+    await mountDesk();
+
+    expect(screen.getByText("Open your till shift first")).toBeInTheDocument();
+    expect(
+      screen.getByText(/Invoices and payments are paused until your drawer shift is open/),
+    ).toBeInTheDocument();
+  });
+
+  it("drops the explanation once a shift is open", async () => {
+    routerMocks.location.state = { zmedicoShiftGate: true };
+    state.rows = [openRow()];
+
+    await mountDesk();
+
+    expect(screen.queryByText("Open your till shift first")).toBeNull();
   });
 });

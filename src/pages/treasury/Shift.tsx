@@ -377,6 +377,10 @@ function ShiftCard({ row, onChanged }: { row: ShiftRow; onChanged: () => void })
 
   const gap = num(row.opening_gap);
   const unexplained = num(row.unexplained_book_movement);
+  const collectedCash = num(row.shift_collected_cash);
+  const collectedNonCash = num(row.shift_collected_non_cash);
+  const collectedTotal = collectedCash + collectedNonCash;
+  const collectedEntries = num(row.shift_collected_entries);
   const previewVariance = parsedClosing === null ? 0 : parsedClosing - expected;
 
   return (
@@ -584,6 +588,29 @@ function ShiftCard({ row, onChanged }: { row: ShiftRow; onChanged: () => void })
             <DialogTitle>{t("shiftClose")}</DialogTitle>
           </DialogHeader>
           <div className="space-y-3">
+            <div className="rounded-md border border-border p-2 space-y-1">
+              <div className="flex items-center justify-between text-sm font-semibold">
+                <span>{ar ? "إجمالي التحصيل في الوردية" : "Total collected this shift"}</span>
+                <span className="tabular-nums">{formatMoney(collectedTotal, lang, currency)}</span>
+              </div>
+              <div className="flex items-center justify-between text-[11px] text-muted-foreground">
+                <span>{t("cash")}</span>
+                <span className="font-semibold tabular-nums text-foreground">{formatMoney(collectedCash, lang, currency)}</span>
+              </div>
+              <div className="flex items-center justify-between text-[11px] text-muted-foreground">
+                <span>{t("nonCash")}</span>
+                <span className="font-semibold tabular-nums text-foreground">{formatMoney(collectedNonCash, lang, currency)}</span>
+              </div>
+              <div className="flex items-center justify-between text-[11px] text-muted-foreground">
+                <span>{ar ? "عدد الحركات" : "Entries"}</span>
+                <span className="tabular-nums">{collectedEntries}</span>
+              </div>
+              <p className="border-t border-border pt-1 text-[10px] text-muted-foreground">
+                {ar
+                  ? "النقد فقط هو ما يُعدّ في الدرج؛ البطاقة/التحويل لا تدخل."
+                  : "Only cash is counted in the drawer; card/transfer do not."}
+              </p>
+            </div>
             <div className="rounded-md border border-border p-2">
               <div className="text-[11px] text-muted-foreground">{t("drawerNow")}</div>
               <div className="font-semibold tabular-nums">{formatMoney(expected, lang, currency)}</div>

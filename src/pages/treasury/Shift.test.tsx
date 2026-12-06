@@ -222,6 +222,15 @@ describe("the shift desk writes nothing but through the shift RPCs", () => {
 });
 
 describe("closing a shift", () => {
+  it("shows the shift's cash and other-method collections before the count", async () => {
+    const dialog = await mountCloseDialog();
+    expect(dialog.getByText("Total collected this shift")).toBeInTheDocument();
+    expect(dialog.getByText(/75\.00/)).toBeInTheDocument();
+    expect(dialog.getByText(/60\.00/)).toBeInTheDocument();
+    expect(dialog.getByText(/15\.00/)).toBeInTheDocument();
+    expect(dialog.getByText("Only cash is counted in the drawer; card/transfer do not.")).toBeInTheDocument();
+  });
+
   it("sends the counted amount and the chosen receiver, and no variance", async () => {
     const dialog = await mountCloseDialog();
     fireEvent.change(dialog.getByRole("spinbutton"), { target: { value: "240" } });

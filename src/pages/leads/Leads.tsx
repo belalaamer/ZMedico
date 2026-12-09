@@ -560,7 +560,7 @@ function LeadCard({ lead, lang, staffName, onOpen, onMove, stages, onOutcome }: 
       <div className="mt-2 flex items-center gap-1">
         <a className="inline-flex size-8 items-center justify-center rounded-md hover:bg-muted" href={`tel:${lead.phone}`} aria-label={isArabic ? "اتصال" : "Call"}><Phone className="size-3.5" /></a>
         {whatsapp ? <a className="inline-flex size-8 items-center justify-center rounded-md hover:bg-muted" href={whatsapp} target="_blank" rel="noreferrer" aria-label="WhatsApp"><MessageCircle className="size-3.5" /></a> : null}
-        <Button type="button" variant="outline" size="sm" className="ms-auto h-8 gap-1 px-2 text-[11px]" onClick={onOutcome}><CheckCircle2 className="size-3.5" />{isArabic ? "نتيجة" : "Outcome"}</Button>
+        {lead.stage?.is_closed ? null : <Button type="button" variant="outline" size="sm" className="ms-auto h-8 gap-1 px-2 text-[11px]" onClick={onOutcome}><CheckCircle2 className="size-3.5" />{isArabic ? "نتيجة" : "Outcome"}</Button>}
         <select value={lead.stage_id ?? ""} onChange={(event) => void onMove(lead, event.target.value)} className="h-8 max-w-[110px] rounded-md border bg-background px-2 text-[10px]" aria-label={isArabic ? "تغيير المرحلة" : "Change stage"}>{stages.map((stage) => <option key={stage.id} value={stage.id}>{stageName(stage, lang)}</option>)}</select>
       </div>
     </article>

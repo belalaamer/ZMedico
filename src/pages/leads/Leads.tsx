@@ -176,8 +176,8 @@ export default function Leads() {
     const dayKey = today.toDateString();
     return {
       newFirstResponse: activeLeads.filter(isNewUncontacted).length,
-      followupsToday: activeLeads.filter((lead) => lead.next_followup_at && new Date(lead.next_followup_at).toDateString() === dayKey).length,
-      overdue: activeLeads.filter((lead) => lead.next_followup_at && new Date(lead.next_followup_at).getTime() < Date.now()).length,
+      followupsToday: activeLeads.filter((lead) => !isNewUncontacted(lead) && lead.next_followup_at && new Date(lead.next_followup_at).toDateString() === dayKey).length,
+      overdue: activeLeads.filter((lead) => !isNewUncontacted(lead) && lead.next_followup_at && new Date(lead.next_followup_at).getTime() < Date.now()).length,
       noNext: activeLeads.filter(hasNoNextStep).length,
       unassigned: activeLeads.filter((lead) => !lead.assigned_to).length,
       booked: leads.filter((lead) => Boolean(lead.appointment_id)).length,
@@ -196,7 +196,7 @@ export default function Leads() {
   }, [filteredLeads]);
 
   const queueRows = useMemo(() => queueLeads(filteredLeads, queueTab), [filteredLeads, queueTab]);
-  const queueAlert = stats.overdue > 0 || stats.noNext > 0;
+  const queueAlert = stats.newFirstResponse > 0 || stats.overdue > 0 || stats.noNext > 0;
 
   const grouped = useMemo(() => stages.map((stage) => ({ stage, leads: filteredLeads.filter((lead) => lead.stage_id === stage.id) })), [stages, filteredLeads]);
   const uncategorized = filteredLeads.filter((lead) => !lead.stage_id || !stages.some((stage) => stage.id === lead.stage_id));
@@ -385,12 +385,20 @@ export default function Leads() {
               <div className="font-semibold">{isArabic ? "ابدأ من هنا" : "Start here"}</div>
               <div className="text-sm text-muted-foreground">
                 {isArabic
-                  ? `عندك ${stats.overdue} متابعة متأخرة و${stats.noNext} عميل محتمل بدون خطوة قادمة.`
-                  : `${stats.overdue} overdue follow-ups and ${stats.noNext} leads without a next step.`}
+                  ? `عندك ${[
+                    stats.newFirstResponse ? `${stats.newFirstResponse} محتاجين أول رد` : "",
+                    stats.overdue ? `${stats.overdue} متابعة متأخرة` : "",
+                    stats.noNext ? `${stats.noNext} بدون خطوة قادمة` : "",
+                  ].filter(Boolean).join("، ")}.`
+                  : `${[
+                    stats.newFirstResponse ? `${stats.newFirstResponse} waiting for a first reply` : "",
+                    stats.overdue ? `${stats.overdue} overdue follow-ups` : "",
+                    stats.noNext ? `${stats.noNext} without a next step` : "",
+                  ].filter(Boolean).join(", ")}.`}
               </div>
             </div>
-            <Button size="sm" variant="outline" onClick={() => { setView("queue"); setQueueTab(stats.overdue > 0 ? "due" : "no_next"); }}>
-              {isArabic ? "افتح الطابور" : "Open queue"}
+            <Button size="sm" variant="outline" onClick={() => { setView("queue"); setQueueTab(stats.newFirstResponse > 0 ? "new" : stats.overdue > 0 ? "due" : "no_next"); }}>
+              {isArabic ? "ابدأ الآن" : "Start now"}
             </Button>
           </div>
         </Card>

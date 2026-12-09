@@ -14,6 +14,7 @@ import { useBranch } from "@/contexts/BranchContext";
 import { useI18n } from "@/contexts/I18nContext";
 import { supabase } from "@/integrations/supabase/client";
 import { notConfirmedCopy, rowsWritten } from "@/lib/writeOutcome";
+import { deskFailure } from "@/lib/deskFailure";
 import { useAuthorization } from "@/lib/authz/useAuthorization";
 import { buildWhatsAppLink } from "@/lib/whatsapp";
 import {
@@ -302,7 +303,8 @@ export default function Leads() {
     });
     if (activityError) {
       setOutcomeSaving(false);
-      toast.error(activityError.message);
+      const copy = deskFailure(activityError, lang, isArabic ? "تعذّر تسجيل النتيجة" : "Could not save the outcome");
+      toast.error(copy.title, { description: copy.description });
       return;
     }
     const patch: import("@/integrations/supabase/types").TablesUpdate<"leads"> = { last_activity_at: nowIso };
@@ -324,7 +326,8 @@ export default function Leads() {
     const { data, error } = await supabase.from("leads").update(patch).eq("id", lead.id).select("id");
     setOutcomeSaving(false);
     if (error) {
-      toast.error(error.message);
+      const copy = deskFailure(error, lang, isArabic ? "تعذّر تحديث العميل المحتمل" : "Could not update the lead");
+      toast.error(copy.title, { description: copy.description });
       await load();
       return;
     }

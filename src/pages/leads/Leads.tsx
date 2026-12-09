@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { CalendarPlus, CheckCircle2, Clock3, Filter, MessageCircle, Phone, Plus, Search, Target, TrendingUp, UserRound, UsersRound, XCircle } from "lucide-react";
+import { AlertTriangle, CalendarPlus, CheckCircle2, Clock3, Filter, LayoutGrid, ListChecks, MessageCircle, Phone, Plus, Search, Target, TrendingUp, UserRound, XCircle } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -15,6 +15,18 @@ import { useI18n } from "@/contexts/I18nContext";
 import { supabase } from "@/integrations/supabase/client";
 import { notConfirmedCopy, rowsWritten } from "@/lib/writeOutcome";
 import { useAuthorization } from "@/lib/authz/useAuthorization";
+import { buildWhatsAppLink } from "@/lib/whatsapp";
+import {
+  hasNoNextStep,
+  isNewUncontacted,
+  isQueueActive,
+  nextFollowUpFor,
+  outcomePlan,
+  queueLeads,
+  queueTabFor,
+  type FollowUpKind,
+  type QueueTab,
+} from "@/lib/leadFollowup";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 
@@ -55,6 +67,7 @@ type Lead = {
 };
 
 type Staff = { id: string; full_name: string | null; full_name_en: string | null; full_name_ar: string | null };
+type LostReason = { id: string; slug: string; name_en: string; name_ar: string };
 
 type NewLead = {
   full_name: string;
@@ -105,6 +118,14 @@ export default function Leads() {
   const [newOpen, setNewOpen] = useState(false);
   const [form, setForm] = useState<NewLead>(INITIAL_FORM);
   const [saving, setSaving] = useState(false);
+  const [view, setView] = useState<"queue" | "board">("queue");
+  const [queueTab, setQueueTab] = useState<QueueTab>("due");
+  const [lostReasons, setLostReasons] = useState<LostReason[]>([]);
+  const [outcomeLead, setOutcomeLead] = useState<Lead | null>(null);
+  const [outcomeKind, setOutcomeKind] = useState<FollowUpKind | null>(null);
+  const [outcomeNote, setOutcomeNote] = useState("");
+  const [lostReasonId, setLostReasonId] = useState("");
+  const [outcomeSaving, setOutcomeSaving] = useState(false);
 
   const canCreate = authz.can("leads.create");
   const canEdit = authz.can("leads.edit");
@@ -117,10 +138,11 @@ export default function Leads() {
       return;
     }
     setLoading(true);
-    const [stageRes, leadRes, staffRes] = await Promise.all([
+    const [stageRes, leadRes, staffRes, reasonRes] = await Promise.all([
       supabase.from("lead_pipeline_stages").select("id,slug,name_en,name_ar,position,color,is_closed").or(`branch_id.eq.${currentBranchId},branch_id.is.null`).eq("is_active", true).order("position").limit(30),
       supabase.from("leads").select("id,branch_id,full_name,phone,alternative_phone,complaint,source,platform,campaign_name,stage_id,assigned_to,priority,lead_score,last_activity_at,next_followup_at,number_of_calls,number_of_whatsapp_messages,patient_id,appointment_id,created_at").eq("branch_id", currentBranchId).is("deleted_at", null).order("created_at", { ascending: false }).limit(300),
       supabase.from("profiles").select("id,full_name,full_name_en,full_name_ar").limit(100),
+      supabase.from("lead_lost_reasons").select("id,slug,name_en,name_ar").or(`branch_id.eq.${currentBranchId},branch_id.is.null`).eq("is_active", true).order("position").limit(30),
     ]);
     if (stageRes.error) toast.error(stageRes.error.message);
     if (leadRes.error) toast.error(leadRes.error.message);
@@ -130,6 +152,7 @@ export default function Leads() {
     setStages(nextStages);
     setLeads(nextLeads.map((lead) => ({ ...lead, stage: lead.stage_id ? byStage.get(lead.stage_id) ?? null : null })));
     setStaff((staffRes.data ?? []) as Staff[]);
+    setLostReasons((reasonRes.data ?? []) as LostReason[]);
     setLoading(false);
   };
 
@@ -146,17 +169,34 @@ export default function Leads() {
     });
   }, [leads, search, stageFilter, priorityFilter]);
 
+  const activeLeads = useMemo(() => leads.filter(isQueueActive), [leads]);
+
   const stats = useMemo(() => {
     const today = new Date();
     const dayKey = today.toDateString();
     return {
-      newToday: leads.filter((lead) => new Date(lead.created_at).toDateString() === dayKey).length,
-      followupsToday: leads.filter((lead) => lead.next_followup_at && new Date(lead.next_followup_at).toDateString() === dayKey).length,
-      overdue: leads.filter((lead) => lead.next_followup_at && new Date(lead.next_followup_at).getTime() < Date.now()).length,
-      unassigned: leads.filter((lead) => !lead.assigned_to).length,
+      newFirstResponse: activeLeads.filter(isNewUncontacted).length,
+      followupsToday: activeLeads.filter((lead) => lead.next_followup_at && new Date(lead.next_followup_at).toDateString() === dayKey).length,
+      overdue: activeLeads.filter((lead) => lead.next_followup_at && new Date(lead.next_followup_at).getTime() < Date.now()).length,
+      noNext: activeLeads.filter(hasNoNextStep).length,
+      unassigned: activeLeads.filter((lead) => !lead.assigned_to).length,
       booked: leads.filter((lead) => Boolean(lead.appointment_id)).length,
     };
-  }, [leads]);
+  }, [activeLeads, leads]);
+
+  const queueCounts = useMemo(() => {
+    const counts: Record<QueueTab, number> = { due: 0, tomorrow: 0, week: 0, new: 0, no_next: 0, all: 0 };
+    for (const lead of filteredLeads) {
+      if (!isQueueActive(lead)) continue;
+      counts.all += 1;
+      const tab = queueTabFor(lead);
+      if (tab) counts[tab] += 1;
+    }
+    return counts;
+  }, [filteredLeads]);
+
+  const queueRows = useMemo(() => queueLeads(filteredLeads, queueTab), [filteredLeads, queueTab]);
+  const queueAlert = stats.overdue > 0 || stats.noNext > 0;
 
   const grouped = useMemo(() => stages.map((stage) => ({ stage, leads: filteredLeads.filter((lead) => lead.stage_id === stage.id) })), [stages, filteredLeads]);
   const uncategorized = filteredLeads.filter((lead) => !lead.stage_id || !stages.some((stage) => stage.id === lead.stage_id));
@@ -226,16 +266,79 @@ export default function Leads() {
     await load();
   };
 
-  const markFollowupDone = async (lead: Lead) => {
-    if (!canEdit) return;
-    const { data, error } = await supabase.from("lead_followups").update({ status: "completed", completed_at: new Date().toISOString(), completed_by: user?.id ?? null }).eq("lead_id", lead.id).eq("status", "pending").select("id");
-    if (error) { toast.error(error.message); await load(); return; }
-    if (rowsWritten(data) === 0) {
-      toast.error(isArabic ? "لا توجد متابعة معلّقة لهذا العميل، لذا لم يتغيّر شيء." : "This lead has no pending follow-up left, so nothing changed.");
+  const openOutcome = (lead: Lead) => {
+    setOutcomeLead(lead);
+    setOutcomeKind(null);
+    setOutcomeNote("");
+    setLostReasonId("");
+  };
+
+  const saveOutcome = async () => {
+    if (!outcomeLead || !outcomeKind || outcomeSaving || !canEdit) return;
+    if (outcomeKind === "not_interested" && !lostReasonId) {
+      toast.error(isArabic ? "اختر سبب الخسارة" : "Choose a lost reason");
+      return;
+    }
+    const lead = outcomeLead;
+    const plan = outcomePlan(outcomeKind, lead, new Date(), outcomeNote);
+    const nextStage = plan.stageSlug ? stages.find((stage) => stage.slug === plan.stageSlug) : null;
+    if (plan.stageSlug && !nextStage) {
+      toast.error(isArabic ? "المرحلة غير متاحة. حدّث الصفحة." : "That stage is unavailable. Refresh the page.");
+      return;
+    }
+    setOutcomeSaving(true);
+    const nowIso = new Date().toISOString();
+    // The activity is written first: the database trigger reads the previous
+    // attempt counters to choose the next cadence, then the lead patch records
+    // this contact. Reversing the order would skip a rung on the ladder.
+    const { error: activityError } = await supabase.from("lead_activities").insert({
+      lead_id: lead.id,
+      branch_id: lead.branch_id,
+      activity_type: plan.activityType,
+      channel: plan.channel,
+      body: outcomeNote.trim() || outcomeLabel(outcomeKind, lang),
+      metadata: plan.metadata as import("@/integrations/supabase/types").Json,
+      created_by: user?.id ?? null,
+    });
+    if (activityError) {
+      setOutcomeSaving(false);
+      toast.error(activityError.message);
+      return;
+    }
+    const patch: import("@/integrations/supabase/types").TablesUpdate<"leads"> = { last_activity_at: nowIso };
+    if (plan.contact === "call") {
+      patch.number_of_calls = lead.number_of_calls + 1;
+      patch.last_contact_method = "call";
+      patch.last_contact_at = nowIso;
+    }
+    if (plan.contact === "whatsapp") {
+      patch.number_of_whatsapp_messages = lead.number_of_whatsapp_messages + 1;
+      patch.last_contact_method = "whatsapp";
+      patch.last_contact_at = nowIso;
+    }
+    if (nextStage) patch.stage_id = nextStage.id;
+    if (outcomeKind === "not_interested") {
+      patch.lost_reason_id = lostReasonId;
+      patch.lost_notes = outcomeNote.trim() || null;
+    }
+    const { data, error } = await supabase.from("leads").update(patch).eq("id", lead.id).select("id");
+    setOutcomeSaving(false);
+    if (error) {
+      toast.error(error.message);
       await load();
       return;
     }
-    toast.success(isArabic ? "تم إنهاء المتابعة" : "Follow-up completed"); await load();
+    if (rowsWritten(data) === 0) {
+      toast.error(notConfirmedCopy(lang, "save"));
+      await load();
+      return;
+    }
+    toast.success(isArabic ? "تم تسجيل النتيجة وجدولة الخطوة القادمة" : "Outcome saved and next step scheduled");
+    setOutcomeLead(null);
+    setOutcomeKind(null);
+    setOutcomeNote("");
+    setLostReasonId("");
+    await load();
   };
 
   const staffName = (id: string | null) => {
@@ -253,23 +356,45 @@ export default function Leads() {
           <p className="mt-1 text-sm text-muted-foreground">{isArabic ? "كل عميل محتمل في مكان واحد، من أول تواصل حتى حجز الموعد." : "Every lead in one place, from first contact to booked appointment."}</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          <Button variant={view === "queue" ? "default" : "outline"} size="sm" onClick={() => setView("queue")} className="gap-2"><ListChecks className="size-4" />{isArabic ? "طابوري" : "My queue"}</Button>
+          <Button variant={view === "board" ? "default" : "outline"} size="sm" onClick={() => setView("board")} className="gap-2"><LayoutGrid className="size-4" />{isArabic ? "لوحة المراحل" : "Pipeline"}</Button>
           <Button variant="outline" onClick={() => navigate("/leads/analytics")} className="gap-2"><TrendingUp className="size-4" />{isArabic ? "التحليلات وKPI" : "Analytics & KPI"}</Button>
           {canCreate ? <Button onClick={() => setNewOpen(true)} className="gap-2"><Plus className="size-4" />{isArabic ? "عميل محتمل جديد" : "New lead"}</Button> : null}
         </div>
       </div>
 
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
         {([
-          [UsersRound, isArabic ? "جديد اليوم" : "New today", stats.newToday, "text-primary"],
+          [MessageCircle, isArabic ? "أول رد مطلوب" : "First response", stats.newFirstResponse, "text-blue-600"],
           [Clock3, isArabic ? "متابعات اليوم" : "Today's follow-ups", stats.followupsToday, "text-blue-600"],
           [XCircle, isArabic ? "متأخرة" : "Overdue", stats.overdue, "text-destructive"],
+          [AlertTriangle, isArabic ? "بدون خطوة قادمة" : "No next step", stats.noNext, "text-amber-600"],
           [UserRound, isArabic ? "غير مسند" : "Unassigned", stats.unassigned, "text-amber-600"],
           [CalendarPlus, isArabic ? "حجوزات" : "Booked", stats.booked, "text-emerald-600"],
         ] as const).map(([Icon, label, value, color]) => {
           const StatIcon = Icon as typeof Target;
-          return <Card key={String(label)} className="border-border/70 p-4 shadow-sm"><div className="flex items-center justify-between gap-2"><span className="text-xs text-muted-foreground">{label}</span><StatIcon className={cn("size-4", String(color))} /></div><p className="mt-2 text-2xl font-bold">{value}</p></Card>;
+          return <Card key={String(label)} className="border-border/70 p-4 shadow-sm"><div className="flex items-center justify-between gap-2"><span className="text-xs text-muted-foreground">{label}</span><StatIcon className={cn("size-4", String(color))} /></div><p className="mt-2 text-2xl font-bold tabular-nums">{value}</p></Card>;
         })}
       </div>
+
+      {queueAlert && (
+        <Card className={cn("p-4 shadow-sm", stats.overdue > 0 ? "border-destructive/40 bg-destructive/5" : "border-amber-500/40 bg-amber-500/10")}>
+          <div className="flex flex-wrap items-center gap-3">
+            <AlertTriangle className={cn("size-5 shrink-0", stats.overdue > 0 ? "text-destructive" : "text-amber-600")} />
+            <div className="min-w-0 flex-1">
+              <div className="font-semibold">{isArabic ? "ابدأ من هنا" : "Start here"}</div>
+              <div className="text-sm text-muted-foreground">
+                {isArabic
+                  ? `عندك ${stats.overdue} متابعة متأخرة و${stats.noNext} عميل محتمل بدون خطوة قادمة.`
+                  : `${stats.overdue} overdue follow-ups and ${stats.noNext} leads without a next step.`}
+              </div>
+            </div>
+            <Button size="sm" variant="outline" onClick={() => { setView("queue"); setQueueTab(stats.overdue > 0 ? "due" : "no_next"); }}>
+              {isArabic ? "افتح الطابور" : "Open queue"}
+            </Button>
+          </div>
+        </Card>
+      )}
 
       <Card className="border-border/70 p-4 shadow-sm">
         <div className="flex flex-col gap-3 md:flex-row md:items-center">
@@ -278,12 +403,101 @@ export default function Leads() {
         </div>
       </Card>
 
+      {view === "queue" && (
+        <div className="flex items-center gap-2 overflow-x-auto pb-1">
+          {([
+            ["due", isArabic ? "اليوم والمتأخر" : "Due & overdue"],
+            ["new", isArabic ? "أول رد" : "First response"],
+            ["no_next", isArabic ? "بدون خطوة" : "No next step"],
+            ["tomorrow", isArabic ? "بكرة" : "Tomorrow"],
+            ["week", isArabic ? "هذا الأسبوع" : "This week"],
+            ["all", isArabic ? "الكل" : "All"],
+          ] as Array<[QueueTab, string]>).map(([tab, label]) => (
+            <Button key={tab} size="sm" variant={queueTab === tab ? "default" : "outline"} onClick={() => setQueueTab(tab)} className="shrink-0 gap-2">
+              {label}<Badge variant={queueTab === tab ? "secondary" : "outline"}>{queueCounts[tab]}</Badge>
+            </Button>
+          ))}
+        </div>
+      )}
+
       {loading ? <Card className="p-10 text-center text-sm text-muted-foreground">{isArabic ? "جارٍ تحميل العملاء المحتملين…" : "Loading leads…"}</Card> : null}
       {!loading && !currentBranchId ? <Card className="p-10 text-center text-sm text-muted-foreground">{isArabic ? "اختر فرعًا لعرض الـCRM" : "Choose a branch to view CRM"}</Card> : null}
-      {!loading && currentBranchId ? <div className="grid gap-4 xl:grid-cols-4">
-        {grouped.map(({ stage, leads: stageLeads }) => <Card key={stage.id} className="min-h-[300px] border-border/70 bg-muted/20 p-3 shadow-sm"><div className="mb-3 flex items-center justify-between gap-2 border-b pb-3"><div className="flex items-center gap-2"><span className="size-2.5 rounded-full" style={{ backgroundColor: stage.color }} /><h2 className="text-sm font-bold">{stageName(stage, lang)}</h2></div><Badge variant="secondary">{stageLeads.length}</Badge></div><div className="space-y-3">{stageLeads.map((lead) => <LeadCard key={lead.id} lead={lead} lang={lang} staffName={staffName} onOpen={() => navigate(`/leads/${lead.id}`)} onMove={moveLead} stages={stages} onDone={markFollowupDone} />)}</div></Card>)}
-        {uncategorized.length ? <Card className="min-h-[300px] border-dashed p-3"><div className="mb-3 flex items-center justify-between"><h2 className="text-sm font-bold">{isArabic ? "غير مصنف" : "Uncategorized"}</h2><Badge variant="secondary">{uncategorized.length}</Badge></div><div className="space-y-3">{uncategorized.map((lead) => <LeadCard key={lead.id} lead={lead} lang={lang} staffName={staffName} onOpen={() => navigate(`/leads/${lead.id}`)} onMove={moveLead} stages={stages} onDone={markFollowupDone} />)}</div></Card> : null}
-      </div> : null}
+      {!loading && currentBranchId ? (view === "queue" ? (
+        <div className="space-y-3">
+          {queueRows.length === 0 ? (
+            <Card className="p-10 text-center text-sm text-muted-foreground">
+              {isArabic ? "لا توجد متابعات في هذا التصنيف." : "No follow-ups in this bucket."}
+            </Card>
+          ) : queueRows.map((lead) => (
+            <QueueCard
+              key={lead.id}
+              lead={lead}
+              lang={lang}
+              staffName={staffName}
+              onOpen={() => navigate(`/leads/${lead.id}`)}
+              onOutcome={() => openOutcome(lead)}
+            />
+          ))}
+        </div>
+      ) : (
+        <div className="grid gap-4 xl:grid-cols-4">
+          {grouped.map(({ stage, leads: stageLeads }) => <Card key={stage.id} className="min-h-[300px] border-border/70 bg-muted/20 p-3 shadow-sm"><div className="mb-3 flex items-center justify-between gap-2 border-b pb-3"><div className="flex items-center gap-2"><span className="size-2.5 rounded-full" style={{ backgroundColor: stage.color }} /><h2 className="text-sm font-bold">{stageName(stage, lang)}</h2></div><Badge variant="secondary">{stageLeads.length}</Badge></div><div className="space-y-3">{stageLeads.map((lead) => <LeadCard key={lead.id} lead={lead} lang={lang} staffName={staffName} onOpen={() => navigate(`/leads/${lead.id}`)} onMove={moveLead} stages={stages} onOutcome={() => openOutcome(lead)} />)}</div></Card>)}
+          {uncategorized.length ? <Card className="min-h-[300px] border-dashed p-3"><div className="mb-3 flex items-center justify-between"><h2 className="text-sm font-bold">{isArabic ? "غير مصنف" : "Uncategorized"}</h2><Badge variant="secondary">{uncategorized.length}</Badge></div><div className="space-y-3">{uncategorized.map((lead) => <LeadCard key={lead.id} lead={lead} lang={lang} staffName={staffName} onOpen={() => navigate(`/leads/${lead.id}`)} onMove={moveLead} stages={stages} onOutcome={() => openOutcome(lead)} />)}</div></Card> : null}
+        </div>
+      )) : null}
+
+      <Dialog open={Boolean(outcomeLead)} onOpenChange={(next) => { if (!next && !outcomeSaving) { setOutcomeLead(null); setOutcomeKind(null); setOutcomeNote(""); setLostReasonId(""); } }}>
+        <DialogContent dir={isArabic ? "rtl" : "ltr"} className="max-h-[90vh] overflow-y-auto">
+          <DialogHeader><DialogTitle>{isArabic ? "تسجيل نتيجة التواصل" : "Log the outcome"}</DialogTitle></DialogHeader>
+          {outcomeLead ? (
+            <div className="space-y-4">
+              <div className="rounded-lg border bg-muted/30 p-3">
+                <div className="font-semibold">{outcomeLead.full_name}</div>
+                <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground">
+                  <span dir="ltr" translate="no">{outcomeLead.phone}</span>
+                  {outcomeLead.complaint ? <span className="line-clamp-1">{outcomeLead.complaint}</span> : null}
+                </div>
+              </div>
+              <div className="grid gap-2 sm:grid-cols-2">
+                {OUTCOME_KINDS.map((kind) => {
+                  const next = nextFollowUpFor(kind, outcomeLead);
+                  const selected = outcomeKind === kind;
+                  return (
+                    <button key={kind} type="button" onClick={() => setOutcomeKind(kind)}
+                      className={cn("rounded-lg border p-3 text-start transition-colors hover:bg-muted/60", selected && "border-primary bg-primary/5")}>
+                      <div className="text-sm font-semibold">{outcomeLabel(kind, lang)}</div>
+                      <div className="mt-1 text-xs text-muted-foreground">
+                        {next ? `${isArabic ? "المتابعة" : "Next"}: ${formatWhen(next.toISOString(), lang)}` : (isArabic ? "إغلاق وخروج من الطابور" : "Close and leave the queue")}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+              {outcomeKind === "not_interested" && (
+                <div className="space-y-2">
+                  <Label>{isArabic ? "سبب الخسارة" : "Lost reason"}</Label>
+                  <Select value={lostReasonId} onValueChange={setLostReasonId}>
+                    <SelectTrigger><SelectValue placeholder={isArabic ? "اختر السبب" : "Choose a reason"} /></SelectTrigger>
+                    <SelectContent>
+                      {lostReasons.map((reason) => <SelectItem key={reason.id} value={reason.id}>{lang === "ar" ? reason.name_ar || reason.name_en : reason.name_en || reason.name_ar}</SelectItem>)}
+                    </SelectContent>
+                  </Select>
+                </div>
+              )}
+              <div className="space-y-2">
+                <Label htmlFor="outcome-note">{isArabic ? "ملاحظة (اختياري)" : "Note (optional)"}</Label>
+                <Textarea id="outcome-note" rows={2} value={outcomeNote} onChange={(event) => setOutcomeNote(event.target.value)} placeholder={isArabic ? "ملخص ما قاله العميل…" : "What did the customer say?"} />
+              </div>
+            </div>
+          ) : null}
+          <DialogFooter>
+            <Button variant="outline" onClick={() => { setOutcomeLead(null); setOutcomeKind(null); setOutcomeNote(""); setLostReasonId(""); }} disabled={outcomeSaving}>{isArabic ? "إلغاء" : "Cancel"}</Button>
+            <Button onClick={() => void saveOutcome()} disabled={!outcomeKind || outcomeSaving || (outcomeKind === "not_interested" && !lostReasonId)}>
+              {outcomeSaving ? (isArabic ? "جارٍ التسجيل…" : "Saving…") : (isArabic ? "تسجيل النتيجة" : "Save outcome")}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <Dialog open={newOpen} onOpenChange={setNewOpen}>
         <DialogContent dir={isArabic ? "rtl" : "ltr"}>
@@ -311,8 +525,119 @@ function sourceLabel(value: string, lang: "ar" | "en") {
   return { manual: "Manual", facebook: "Facebook", instagram: "Instagram", whatsapp: "WhatsApp", phone: "Phone", referral: "Referral", public_booking: "Public booking" }[value] || value;
 }
 
-function LeadCard({ lead, lang, staffName, onOpen, onMove, stages, onDone }: { lead: Lead; lang: "ar" | "en"; staffName: (id: string | null) => string; onOpen: () => void; onMove: (lead: Lead, stageId: string) => Promise<void>; stages: Stage[]; onDone: (lead: Lead) => Promise<void> }) {
+function LeadCard({ lead, lang, staffName, onOpen, onMove, stages, onOutcome }: { lead: Lead; lang: "ar" | "en"; staffName: (id: string | null) => string; onOpen: () => void; onMove: (lead: Lead, stageId: string) => Promise<void>; stages: Stage[]; onOutcome: () => void }) {
   const isArabic = lang === "ar";
   const overdue = lead.next_followup_at ? new Date(lead.next_followup_at).getTime() < Date.now() : false;
-  return <article className="group rounded-xl border bg-background p-3 shadow-sm transition-shadow hover:shadow-md"><button type="button" className="w-full text-start" onClick={onOpen}><div className="flex items-start justify-between gap-2"><div className="min-w-0"><h3 className="truncate text-sm font-bold">{lead.full_name}</h3><p className="mt-1 flex items-center gap-1 truncate text-xs text-muted-foreground"><Phone className="size-3" />{lead.phone}</p></div><Badge className={cn("shrink-0 border-0 text-[10px]", priorityClass[lead.priority])}>{priorityLabel(lead.priority, lang)}</Badge></div><p className="mt-3 line-clamp-2 min-h-10 text-xs leading-5 text-muted-foreground">{lead.complaint || (isArabic ? "لا توجد ملاحظات بعد" : "No notes yet")}</p><div className="mt-3 flex flex-wrap gap-1.5 text-[10px] text-muted-foreground"><span className="rounded bg-muted px-2 py-1">{sourceLabel(lead.source, lang)}</span><span className="rounded bg-muted px-2 py-1">{isArabic ? `درجة ${lead.lead_score}` : `Score ${lead.lead_score}`}</span></div></button><div className="mt-3 flex items-center justify-between border-t pt-2 text-[10px] text-muted-foreground"><span className={cn("flex items-center gap-1", overdue && "font-semibold text-destructive")}><Clock3 className="size-3" />{formatWhen(lead.next_followup_at, lang)}</span><span>{staffName(lead.assigned_to)}</span></div><div className="mt-2 flex items-center gap-1"><a className="inline-flex size-8 items-center justify-center rounded-md hover:bg-muted" href={`tel:${lead.phone}`} aria-label={isArabic ? "اتصال" : "Call"} onClick={(event) => event.stopPropagation()}><Phone className="size-3.5" /></a><a className="inline-flex size-8 items-center justify-center rounded-md hover:bg-muted" href={`https://wa.me/${lead.phone.replace(/[^0-9]/g, "")}`} target="_blank" rel="noreferrer" aria-label="WhatsApp" onClick={(event) => event.stopPropagation()}><MessageCircle className="size-3.5" /></a>{lead.next_followup_at ? <Button type="button" variant="ghost" size="sm" className="ms-auto h-8 px-2 text-[11px]" onClick={() => void onDone(lead)}><CheckCircle2 className="me-1 size-3.5" />{isArabic ? "تمت" : "Done"}</Button> : null}<select value={lead.stage_id ?? ""} onChange={(event) => void onMove(lead, event.target.value)} className="h-8 max-w-[110px] rounded-md border bg-background px-2 text-[10px]" aria-label={isArabic ? "تغيير المرحلة" : "Change stage"}>{stages.map((stage) => <option key={stage.id} value={stage.id}>{stageName(stage, lang)}</option>)}</select></div></article>;
+  const whatsapp = buildWhatsAppLink(lead.phone, firstWhatsAppMessage(lead, lang));
+  return (
+    <article className="group rounded-xl border bg-background p-3 shadow-sm transition-shadow hover:shadow-md">
+      <button type="button" className="w-full text-start" onClick={onOpen}>
+        <div className="flex items-start justify-between gap-2">
+          <div className="min-w-0">
+            <h3 className="truncate text-sm font-bold">{lead.full_name}</h3>
+            <p className="mt-1 flex items-center gap-1 truncate text-xs text-muted-foreground"><Phone className="size-3" />{lead.phone}</p>
+          </div>
+          <Badge className={cn("shrink-0 border-0 text-[10px]", priorityClass[lead.priority])}>{priorityLabel(lead.priority, lang)}</Badge>
+        </div>
+        <p className="mt-3 line-clamp-2 min-h-10 text-xs leading-5 text-muted-foreground">{lead.complaint || (isArabic ? "لا توجد ملاحظات بعد" : "No notes yet")}</p>
+        <div className="mt-3 flex flex-wrap gap-1.5 text-[10px] text-muted-foreground">
+          <span className="rounded bg-muted px-2 py-1">{sourceLabel(lead.source, lang)}</span>
+          <span className="rounded bg-muted px-2 py-1">{isArabic ? `درجة ${lead.lead_score}` : `Score ${lead.lead_score}`}</span>
+        </div>
+      </button>
+      <div className="mt-3 flex items-center justify-between border-t pt-2 text-[10px] text-muted-foreground">
+        <span className={cn("flex items-center gap-1", overdue && "font-semibold text-destructive")}><Clock3 className="size-3" />{formatWhen(lead.next_followup_at, lang)}</span>
+        <span>{staffName(lead.assigned_to)}</span>
+      </div>
+      <div className="mt-2 flex items-center gap-1">
+        <a className="inline-flex size-8 items-center justify-center rounded-md hover:bg-muted" href={`tel:${lead.phone}`} aria-label={isArabic ? "اتصال" : "Call"}><Phone className="size-3.5" /></a>
+        {whatsapp ? <a className="inline-flex size-8 items-center justify-center rounded-md hover:bg-muted" href={whatsapp} target="_blank" rel="noreferrer" aria-label="WhatsApp"><MessageCircle className="size-3.5" /></a> : null}
+        <Button type="button" variant="outline" size="sm" className="ms-auto h-8 gap-1 px-2 text-[11px]" onClick={onOutcome}><CheckCircle2 className="size-3.5" />{isArabic ? "نتيجة" : "Outcome"}</Button>
+        <select value={lead.stage_id ?? ""} onChange={(event) => void onMove(lead, event.target.value)} className="h-8 max-w-[110px] rounded-md border bg-background px-2 text-[10px]" aria-label={isArabic ? "تغيير المرحلة" : "Change stage"}>{stages.map((stage) => <option key={stage.id} value={stage.id}>{stageName(stage, lang)}</option>)}</select>
+      </div>
+    </article>
+  );
+}
+
+function QueueCard({ lead, lang, staffName, onOpen, onOutcome }: { lead: Lead; lang: "ar" | "en"; staffName: (id: string | null) => string; onOpen: () => void; onOutcome: () => void }) {
+  const isArabic = lang === "ar";
+  const next = lead.next_followup_at ? new Date(lead.next_followup_at) : null;
+  const overdue = next ? next.getTime() < Date.now() : false;
+  const firstResponse = isNewUncontacted(lead);
+  const dueLabel = firstResponse
+    ? `${isArabic ? "منتظر منذ" : "Waiting"} ${waitedFor(lead.created_at, lang)}`
+    : next
+      ? formatWhen(lead.next_followup_at, lang)
+      : (isArabic ? "بدون خطوة قادمة" : "No next step");
+  const whatsapp = buildWhatsAppLink(lead.phone, firstWhatsAppMessage(lead, lang));
+  return (
+    <Card className={cn("border-border/70 p-4 shadow-sm", overdue && "border-destructive/40")}>
+      <div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
+        <div className="min-w-0 space-y-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <button type="button" onClick={onOpen} className="max-w-full truncate text-start text-sm font-bold hover:underline">{lead.full_name}</button>
+            <Badge className={cn("shrink-0 border-0 text-[10px]", priorityClass[lead.priority])}>{priorityLabel(lead.priority, lang)}</Badge>
+            {lead.stage ? <Badge variant="outline" className="text-[10px]">{stageName(lead.stage, lang)}</Badge> : null}
+            {firstResponse ? <Badge className="border-0 bg-blue-500/10 text-[10px] text-blue-700 dark:text-blue-300">{isArabic ? "أول رد" : "First response"}</Badge> : null}
+            {overdue ? <Badge variant="destructive" className="text-[10px]">{isArabic ? "متأخر" : "Overdue"}</Badge> : null}
+          </div>
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+            <span dir="ltr" translate="no" className="tabular-nums">{lead.phone}</span>
+            <span>{sourceLabel(lead.source, lang)}{lead.campaign_name ? ` · ${lead.campaign_name}` : ""}</span>
+            <span>{staffName(lead.assigned_to)}</span>
+          </div>
+          {lead.complaint ? <p className="line-clamp-2 text-xs leading-5 text-muted-foreground">{lead.complaint}</p> : null}
+          <div className={cn("flex items-center gap-1 text-xs", overdue ? "font-semibold text-destructive" : "text-muted-foreground")}><Clock3 className="size-3.5" />{dueLabel}</div>
+        </div>
+        <div className="flex shrink-0 items-center gap-1">
+          <a className="inline-flex size-9 items-center justify-center rounded-md border hover:bg-muted" href={`tel:${lead.phone}`} aria-label={isArabic ? "اتصال" : "Call"}><Phone className="size-4" /></a>
+          {whatsapp ? <a className="inline-flex size-9 items-center justify-center rounded-md border hover:bg-muted" href={whatsapp} target="_blank" rel="noreferrer" aria-label="WhatsApp"><MessageCircle className="size-4" /></a> : null}
+          <Button size="sm" variant="outline" onClick={onOutcome} className="h-9 gap-2"><CheckCircle2 className="size-4" />{isArabic ? "نتيجة" : "Outcome"}</Button>
+        </div>
+      </div>
+    </Card>
+  );
+}
+
+const OUTCOME_KINDS: FollowUpKind[] = ["no_answer", "whatsapp_sent", "tentative_booking", "appointment_booked", "snooze_day", "snooze_3d", "snooze_week", "not_interested"];
+
+function outcomeLabel(kind: FollowUpKind, lang: "ar" | "en"): string {
+  if (lang === "ar") {
+    return {
+      no_answer: "لا يوجد رد",
+      whatsapp_sent: "تم إرسال واتساب",
+      tentative_booking: "حجز مبدئي",
+      appointment_booked: "تم حجز موعد",
+      snooze_day: "تأجيل يوم",
+      snooze_3d: "تأجيل 3 أيام",
+      snooze_week: "تأجيل أسبوع",
+      not_interested: "مش عايز",
+    }[kind];
+  }
+  return {
+    no_answer: "No answer",
+    whatsapp_sent: "WhatsApp sent",
+    tentative_booking: "Tentative booking",
+    appointment_booked: "Appointment booked",
+    snooze_day: "Snooze 1 day",
+    snooze_3d: "Snooze 3 days",
+    snooze_week: "Snooze 1 week",
+    not_interested: "Not interested",
+  }[kind];
+}
+
+function firstWhatsAppMessage(lead: Lead, lang: "ar" | "en"): string {
+  if (lang === "ar") {
+    return `أهلاً ${lead.full_name}، معك فريق الاستقبال. بخصوص استفسارك${lead.complaint ? ` عن ${lead.complaint}` : ""}، تحب نحجزلك ميعاد؟`;
+  }
+  return `Hello ${lead.full_name}, this is the reception team. About your enquiry${lead.complaint ? ` (${lead.complaint})` : ""}, would you like us to book an appointment?`;
+}
+
+function waitedFor(value: string, lang: "ar" | "en"): string {
+  const minutes = Math.max(0, Math.floor((Date.now() - new Date(value).getTime()) / 60_000));
+  if (minutes < 60) return lang === "ar" ? `${minutes} دقيقة` : `${minutes} min`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return lang === "ar" ? `${hours} ساعة` : `${hours} h`;
+  const days = Math.floor(hours / 24);
+  return lang === "ar" ? `${days} يوم` : `${days} d`;
 }

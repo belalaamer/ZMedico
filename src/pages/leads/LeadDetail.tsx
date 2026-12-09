@@ -119,10 +119,18 @@ export default function LeadDetail() {
   const scheduleFollowup = async () => {
     if (!lead || !followupAt || !canEdit) return;
     const due = new Date(followupAt).toISOString();
-    const { error } = await supabase.from("lead_followups").insert({ lead_id: lead.id, branch_id: lead.branch_id, assigned_to: lead.assigned_to ?? user?.id ?? null, due_at: due, channel: followupChannel, status: "pending", source_rule: "manual" });
+    // The activity trigger owns the follow-up row and the lead's next date, so
+    // a manual schedule and an outcome can never leave two competing tasks.
+    const { error } = await supabase.from("lead_activities").insert({
+      lead_id: lead.id,
+      branch_id: lead.branch_id,
+      activity_type: "followup_scheduled",
+      channel: followupChannel,
+      body: due,
+      metadata: { next_followup_at: due, channel: followupChannel },
+      created_by: user?.id ?? null,
+    });
     if (error) { toast.error(error.message); return; }
-    await patchLead({ next_followup_at: due, last_activity_at: new Date().toISOString() });
-    await supabase.from("lead_activities").insert({ lead_id: lead.id, branch_id: lead.branch_id, activity_type: "followup_scheduled", channel: followupChannel, body: due, created_by: user?.id ?? null });
     setFollowupAt("");
     toast.success(isArabic ? "تم جدولة المتابعة" : "Follow-up scheduled");
     await load();

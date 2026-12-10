@@ -4,7 +4,13 @@ import { ArrowLeft, Printer, CreditCard, X, Copy, Download, MessageCircle, Shiel
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
 import { useI18n } from "@/contexts/I18nContext";
+import { useAuthorization } from "@/lib/authz/useAuthorization";
+import { applyInvoicePrintOverrides, printDateValue, type InvoicePrintOverrides } from "@/lib/invoicePrintOverrides";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
 import { formatMoney, formatDate, formatDateTime } from "@/lib/format";
@@ -49,6 +55,8 @@ const statusIconTint: Record<string, string> = {
 export default function InvoiceDetail() {
   const { id } = useParams();
   const { t, lang } = useI18n();
+  const { authz } = useAuthorization("InvoiceDetail");
+  const isSystemOwner = authz.holdsAnyRole("system_owner");
   const [searchParams, setSearchParams] = useSearchParams();
   const printButtonRef = useRef<HTMLButtonElement | null>(null);
   const { user } = useAuth();
@@ -56,6 +64,9 @@ export default function InvoiceDetail() {
   const [items, setItems] = useState<any[]>([]);
   const [pays, setPays] = useState<any[]>([]);
   const [payOpen, setPayOpen] = useState(false);
+  const [printEditOpen, setPrintEditOpen] = useState(false);
+  const [printMode, setPrintMode] = useState<"print" | "download">("print");
+  const [printForm, setPrintForm] = useState<{ invoiceNumber: string; invoiceDate: string; notes: string; paymentDates: Record<string, string> }>({ invoiceNumber: "", invoiceDate: "", notes: "", paymentDates: {} });
   const [coupon, setCoupon] = useState<{ code: string; amount: number } | null>(null);
   const [pdfLoading, setPdfLoading] = useState(false);
 
@@ -136,7 +147,7 @@ export default function InvoiceDetail() {
     }
   };
 
-  const runPdfAction = async (mode: "download" | "print") => {
+  const runPdfAction = async (mode: "download" | "print", overrides?: InvoicePrintOverrides) => {
     setPdfLoading(true);
     try {
       let branch = null;
@@ -151,10 +162,11 @@ export default function InvoiceDetail() {
       }
 
       const logoUrl = await loadClinicLogo();
+      const printed = applyInvoicePrintOverrides(inv, pays, overrides ?? {});
       await generateInvoicePdf({
-        invoice: inv,
+        invoice: printed.invoice,
         items,
-        payments: pays,
+        payments: printed.payments,
         patient: inv.patients,
         branch,
         logoUrl,
@@ -178,6 +190,33 @@ export default function InvoiceDetail() {
     } finally {
       setPdfLoading(false);
     }
+  };
+
+  const storedPrintForm = () => ({
+    invoiceNumber: inv.invoice_number ?? "",
+    invoiceDate: printDateValue(inv.invoice_date),
+    notes: inv.notes ?? "",
+    paymentDates: Object.fromEntries((pays ?? []).map((pay) => [pay.id, printDateValue(pay.payment_date)])),
+  });
+
+  const openPrintEditor = (mode: "print" | "download") => {
+    if (!isSystemOwner) {
+      void runPdfAction(mode);
+      return;
+    }
+    setPrintMode(mode);
+    setPrintForm(storedPrintForm());
+    setPrintEditOpen(true);
+  };
+
+  const confirmPrint = () => {
+    setPrintEditOpen(false);
+    void runPdfAction(printMode, {
+      invoiceNumber: printForm.invoiceNumber,
+      invoiceDate: printForm.invoiceDate,
+      notes: printForm.notes,
+      paymentDates: printForm.paymentDates,
+    });
   };
 
   const sendWhatsApp = () => {
@@ -220,8 +259,8 @@ export default function InvoiceDetail() {
               </Button>
             </Can>
           )}
-          <Button ref={printButtonRef} variant="outline" onClick={() => runPdfAction("print")} disabled={pdfLoading} aria-busy={pdfLoading}><Printer className="me-2 size-4" />{t("print")}</Button>
-          <Button variant="outline" onClick={() => runPdfAction("download")} disabled={pdfLoading} aria-busy={pdfLoading}><Download className="me-2 size-4" />{t("downloadPdf")}</Button>
+          <Button ref={printButtonRef} variant="outline" onClick={() => openPrintEditor("print")} disabled={pdfLoading} aria-busy={pdfLoading}><Printer className="me-2 size-4" />{t("print")}</Button>
+          <Button variant="outline" onClick={() => openPrintEditor("download")} disabled={pdfLoading} aria-busy={pdfLoading}><Download className="me-2 size-4" />{t("downloadPdf")}</Button>
           <Button variant="outline" onClick={sendWhatsApp} className="bg-[#25D366]/10 hover:bg-[#25D366]/20 text-[#128C7E] border-[#25D366]/30 dark:text-[#25D366] dark:border-[#25D366]/40">
             <MessageCircle className="me-2 size-4"/>WhatsApp
           </Button>
@@ -400,6 +439,82 @@ export default function InvoiceDetail() {
           </div>
         )}
       </Card>
+
+      <Dialog open={printEditOpen} onOpenChange={setPrintEditOpen}>
+        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle>{lang === "ar" ? "تعديل نسخة الطباعة" : "Edit print copy"}</DialogTitle>
+          </DialogHeader>
+          <div className="space-y-4">
+            <p className="rounded-md border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-muted-foreground">
+              {lang === "ar"
+                ? "التعديلات هنا تظهر في نسخة الطباعة فقط، ولا تُحفظ في النظام ولا تغيّر الفاتورة المسجلة."
+                : "These changes appear on the printed copy only. Nothing is saved to the system and the recorded invoice is unchanged."}
+            </p>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="space-y-2">
+                <Label htmlFor="print-invoice-number">{lang === "ar" ? "رقم الفاتورة" : "Invoice number"}</Label>
+                <Input
+                  id="print-invoice-number"
+                  value={printForm.invoiceNumber}
+                  onChange={(event) => setPrintForm((current) => ({ ...current, invoiceNumber: event.target.value }))}
+                />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="print-invoice-date">{lang === "ar" ? "تاريخ الفاتورة / الطباعة" : "Invoice / print date"}</Label>
+                <Input
+                  id="print-invoice-date"
+                  type="date"
+                  value={printForm.invoiceDate}
+                  onChange={(event) => setPrintForm((current) => ({ ...current, invoiceDate: event.target.value }))}
+                />
+              </div>
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="print-invoice-notes">{lang === "ar" ? "الملاحظات المطبوعة" : "Printed notes"}</Label>
+              <Textarea
+                id="print-invoice-notes"
+                rows={2}
+                value={printForm.notes}
+                onChange={(event) => setPrintForm((current) => ({ ...current, notes: event.target.value }))}
+              />
+            </div>
+            {pays.length > 0 && (
+              <div className="space-y-2">
+                <Label>{lang === "ar" ? "تواريخ الدفعات على النسخة المطبوعة" : "Payment dates on the printed copy"}</Label>
+                <div className="space-y-2">
+                  {pays.map((pay) => (
+                    <div key={pay.id} className="flex flex-wrap items-center gap-3 rounded-md border p-2">
+                      <span className="text-xs text-muted-foreground">
+                        {formatMoney(pay.amount, lang)} · {enumCopy(PAYMENT_METHOD_KEY, pay.payment_method, t)}
+                      </span>
+                      <Input
+                        type="date"
+                        className="ms-auto w-40"
+                        aria-label={lang === "ar" ? "تاريخ الدفعة" : "Payment date"}
+                        value={printForm.paymentDates[pay.id] ?? ""}
+                        onChange={(event) => setPrintForm((current) => ({ ...current, paymentDates: { ...current.paymentDates, [pay.id]: event.target.value } }))}
+                      />
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => setPrintForm(storedPrintForm())} disabled={pdfLoading}>
+              {lang === "ar" ? "استعادة القيم" : "Reset values"}
+            </Button>
+            <Button type="button" variant="outline" onClick={() => setPrintEditOpen(false)} disabled={pdfLoading}>
+              {lang === "ar" ? "إلغاء" : "Cancel"}
+            </Button>
+            <Button type="button" onClick={confirmPrint} disabled={pdfLoading}>
+              <Printer className="me-2 size-4" />
+              {printMode === "print" ? (lang === "ar" ? "طباعة" : "Print") : (lang === "ar" ? "تنزيل PDF" : "Download PDF")}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <RecordPaymentDialog
         open={payOpen} onOpenChange={setPayOpen}

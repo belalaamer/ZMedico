@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
-import { ArrowLeft, CalendarClock, CheckCircle2, Clock3, MessageCircle, Phone, Save, UserRound, XCircle } from "lucide-react";
+import { ArrowLeft, CalendarClock, CheckCircle2, Clock3, MessageCircle, Phone, Save, Trash2, UserRound, XCircle } from "lucide-react";
 import { useNavigate, useParams } from "react-router-dom";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -12,6 +13,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import { useI18n } from "@/contexts/I18nContext";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuthorization } from "@/lib/authz/useAuthorization";
+import { deskFailure } from "@/lib/deskFailure";
 import { cn } from "@/lib/utils";
 import { enumLabel } from "@/lib/enumLabels";
 import { toast } from "sonner";
@@ -32,8 +34,11 @@ export default function LeadDetail() {
   const { lang } = useI18n();
   const { user } = useAuth();
   const { authz } = useAuthorization();
+  const isSystemOwner = authz.holdsAnyRole("system_owner");
   const isArabic = lang === "ar";
   const [lead, setLead] = useState<Lead | null>(null);
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const [stages, setStages] = useState<Stage[]>([]);
   const [reasons, setReasons] = useState<Reason[]>([]);
   const [activities, setActivities] = useState<Activity[]>([]);
@@ -136,10 +141,25 @@ export default function LeadDetail() {
     await load();
   };
 
+  const deleteLead = async () => {
+    if (!lead || deleting) return;
+    setDeleting(true);
+    const { error } = await (supabase as any).rpc("soft_delete_lead", { _lead_id: lead.id });
+    setDeleting(false);
+    if (error) {
+      const copy = deskFailure(error, lang, isArabic ? "تعذّر حذف العميل المحتمل" : "Could not delete the lead");
+      toast.error(copy.title, { description: copy.description });
+      return;
+    }
+    setDeleteOpen(false);
+    toast.success(isArabic ? "تم حذف العميل المحتمل" : "Lead deleted");
+    navigate("/leads");
+  };
+
   if (loading || !lead) return <Card className="p-10 text-center text-sm text-muted-foreground">{isArabic ? "جارٍ تحميل التفاصيل…" : "Loading details…"}</Card>;
 
   return <div className="space-y-6">
-    <div className="flex flex-wrap items-start justify-between gap-4"><div className="flex items-start gap-3"><Button variant="ghost" size="icon" onClick={() => navigate("/leads")} aria-label={isArabic ? "رجوع" : "Back"}><ArrowLeft className="size-4 rtl:rotate-180" /></Button><div><div className="mb-2 flex flex-wrap items-center gap-2"><Badge variant="outline">{currentStage ? localized(currentStage, lang) : (isArabic ? "بدون مرحلة" : "No stage")}</Badge><Badge className="border-0">{priorityLabel(lead.priority, lang)}</Badge><span className="text-xs text-muted-foreground">{isArabic ? `درجة ${lead.lead_score}` : `Score ${lead.lead_score}`}</span></div><h1 className="text-2xl font-bold tracking-tight md:text-3xl">{lead.full_name}</h1><p className="mt-1 flex items-center gap-2 text-sm text-muted-foreground"><Phone className="size-4" />{lead.phone}</p></div></div><div className="flex flex-wrap gap-2"><Button variant="outline" asChild><a href={`tel:${lead.phone}`}><Phone className="me-2 size-4" />{isArabic ? "اتصال" : "Call"}</a></Button><Button variant="outline" asChild><a href={`https://wa.me/${lead.phone.replace(/[^0-9]/g, "")}`} target="_blank" rel="noreferrer"><MessageCircle className="me-2 size-4" />WhatsApp</a></Button>{lead.appointment_id ? <Button variant="outline" onClick={() => navigate(`/appointments/${lead.appointment_id}`)}><CalendarClock className="me-2 size-4" />{isArabic ? "فتح الموعد" : "Open appointment"}</Button> : null}</div></div>
+    <div className="flex flex-wrap items-start justify-between gap-4"><div className="flex items-start gap-3"><Button variant="ghost" size="icon" onClick={() => navigate("/leads")} aria-label={isArabic ? "رجوع" : "Back"}><ArrowLeft className="size-4 rtl:rotate-180" /></Button><div><div className="mb-2 flex flex-wrap items-center gap-2"><Badge variant="outline">{currentStage ? localized(currentStage, lang) : (isArabic ? "بدون مرحلة" : "No stage")}</Badge><Badge className="border-0">{priorityLabel(lead.priority, lang)}</Badge><span className="text-xs text-muted-foreground">{isArabic ? `درجة ${lead.lead_score}` : `Score ${lead.lead_score}`}</span></div><h1 className="text-2xl font-bold tracking-tight md:text-3xl">{lead.full_name}</h1><p className="mt-1 flex items-center gap-2 text-sm text-muted-foreground"><Phone className="size-4" />{lead.phone}</p></div></div><div className="flex flex-wrap gap-2"><Button variant="outline" asChild><a href={`tel:${lead.phone}`}><Phone className="me-2 size-4" />{isArabic ? "اتصال" : "Call"}</a></Button><Button variant="outline" asChild><a href={`https://wa.me/${lead.phone.replace(/[^0-9]/g, "")}`} target="_blank" rel="noreferrer"><MessageCircle className="me-2 size-4" />WhatsApp</a></Button>{lead.appointment_id ? <Button variant="outline" onClick={() => navigate(`/appointments/${lead.appointment_id}`)}><CalendarClock className="me-2 size-4" />{isArabic ? "فتح الموعد" : "Open appointment"}</Button> : null}{isSystemOwner ? <Button variant="outline" className="border-destructive/30 text-destructive hover:bg-destructive/10" onClick={() => setDeleteOpen(true)}><Trash2 className="me-2 size-4" />{isArabic ? "حذف العميل المحتمل" : "Delete lead"}</Button> : null}</div></div>
 
     <div className="grid gap-4 md:grid-cols-4"><Card className="p-4"><p className="text-xs text-muted-foreground">{isArabic ? "المصدر" : "Source"}</p><p className="mt-1 font-semibold">{lead.source}{lead.campaign_name ? ` · ${lead.campaign_name}` : ""}</p></Card><Card className="p-4"><p className="text-xs text-muted-foreground">{isArabic ? "آخر تواصل" : "Last contact"}</p><p className="mt-1 font-semibold">{formatDate(lead.last_contact_at, lang)}</p></Card><Card className="p-4"><p className="text-xs text-muted-foreground">{isArabic ? "المتابعة القادمة" : "Next follow-up"}</p><p className={cn("mt-1 font-semibold", lead.next_followup_at && new Date(lead.next_followup_at).getTime() < Date.now() && "text-destructive")}>{formatDate(lead.next_followup_at, lang)}</p></Card><Card className="p-4"><p className="text-xs text-muted-foreground">{isArabic ? "التواصل" : "Contact count"}</p><p className="mt-1 font-semibold">{lead.number_of_calls} {isArabic ? "مكالمات" : "calls"} · {lead.number_of_whatsapp_messages} WhatsApp</p></Card></div>
 
@@ -158,6 +178,29 @@ export default function LeadDetail() {
         <Card className="p-5"><h2 className="font-bold">{isArabic ? "البيانات الطبية والتسويقية" : "Medical & marketing details"}</h2><dl className="mt-4 space-y-3 text-sm"><div><dt className="text-xs text-muted-foreground">{isArabic ? "الشكوى" : "Complaint"}</dt><dd className="mt-1">{lead.complaint || "—"}</dd></div><div><dt className="text-xs text-muted-foreground">{isArabic ? "منصة المصدر" : "Platform"}</dt><dd className="mt-1">{lead.platform || "—"}</dd></div><div><dt className="text-xs text-muted-foreground">{isArabic ? "الحملة" : "Campaign"}</dt><dd className="mt-1">{lead.campaign_name || "—"}</dd></div><div><dt className="text-xs text-muted-foreground">{isArabic ? "تاريخ الإنشاء" : "Created"}</dt><dd className="mt-1">{formatDate(lead.created_at, lang)}</dd></div></dl></Card>
       </div>
     </div>
+
+    <AlertDialog open={deleteOpen} onOpenChange={(open) => { if (!deleting) setDeleteOpen(open); }}>
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>{isArabic ? "حذف العميل المحتمل" : "Delete lead"}</AlertDialogTitle>
+          <AlertDialogDescription>
+            {isArabic
+              ? "سيختفي العميل المحتمل من الشاشة والطابور، مع الاحتفاظ بسجل النشاط. لا يمكن التراجع من الواجهة."
+              : "The lead will disappear from the desk and queue. Its activity history remains. This cannot be undone from the UI."}
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel disabled={deleting}>{isArabic ? "إلغاء" : "Cancel"}</AlertDialogCancel>
+          <AlertDialogAction
+            disabled={deleting}
+            className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+            onClick={(event) => { event.preventDefault(); void deleteLead(); }}
+          >
+            {deleting ? (isArabic ? "جارٍ الحذف..." : "Deleting...") : (isArabic ? "حذف" : "Delete")}
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
   </div>;
 }
 

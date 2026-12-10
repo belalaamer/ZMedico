@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { AlertTriangle, CalendarPlus, CheckCircle2, Clock3, Filter, LayoutGrid, ListChecks, MessageCircle, Phone, Plus, Search, Target, TrendingUp, UserRound, XCircle } from "lucide-react";
+import { AlertTriangle, CalendarPlus, CheckCircle2, Clock3, Download, Filter, LayoutGrid, ListChecks, MessageCircle, Phone, Plus, Search, Target, TrendingUp, UserRound, UserX, XCircle } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -15,6 +15,8 @@ import { useI18n } from "@/contexts/I18nContext";
 import { supabase } from "@/integrations/supabase/client";
 import { notConfirmedCopy, rowsWritten } from "@/lib/writeOutcome";
 import { deskFailure } from "@/lib/deskFailure";
+import { localDateOnly } from "@/lib/localDate";
+import { buildSuppressionCsv } from "@/lib/leadSuppression";
 import { useAuthorization } from "@/lib/authz/useAuthorization";
 import { buildWhatsAppLink } from "@/lib/whatsapp";
 import {
@@ -54,6 +56,8 @@ type Lead = {
   platform: string | null;
   campaign_name: string | null;
   stage_id: string | null;
+  lost_reason_id: string | null;
+  lost_notes: string | null;
   assigned_to: string | null;
   priority: LeadPriority;
   lead_score: number;
@@ -128,8 +132,14 @@ export default function Leads() {
   const [lostReasonId, setLostReasonId] = useState("");
   const [outcomeSaving, setOutcomeSaving] = useState(false);
 
+  const [lostReasonFilter, setLostReasonFilter] = useState("all");
+  const [suppressionOpen, setSuppressionOpen] = useState(false);
+  const [suppressionForm, setSuppressionForm] = useState({ phone: "", full_name: "", source: "manual", notes: "" });
+  const [suppressionSaving, setSuppressionSaving] = useState(false);
+
   const canCreate = authz.can("leads.create");
   const canEdit = authz.can("leads.edit");
+  const canExport = authz.can("leads.export");
 
   const load = async () => {
     if (!currentBranchId) {
@@ -141,7 +151,7 @@ export default function Leads() {
     setLoading(true);
     const [stageRes, leadRes, staffRes, reasonRes] = await Promise.all([
       supabase.from("lead_pipeline_stages").select("id,slug,name_en,name_ar,position,color,is_closed").or(`branch_id.eq.${currentBranchId},branch_id.is.null`).eq("is_active", true).order("position").limit(30),
-      supabase.from("leads").select("id,branch_id,full_name,phone,alternative_phone,complaint,source,platform,campaign_name,stage_id,assigned_to,priority,lead_score,last_activity_at,next_followup_at,number_of_calls,number_of_whatsapp_messages,patient_id,appointment_id,created_at").eq("branch_id", currentBranchId).is("deleted_at", null).order("created_at", { ascending: false }).limit(300),
+      supabase.from("leads").select("id,branch_id,full_name,phone,alternative_phone,complaint,source,platform,campaign_name,stage_id,lost_reason_id,lost_notes,assigned_to,priority,lead_score,last_activity_at,next_followup_at,number_of_calls,number_of_whatsapp_messages,patient_id,appointment_id,created_at").eq("branch_id", currentBranchId).is("deleted_at", null).order("created_at", { ascending: false }).limit(300),
       supabase.from("profiles").select("id,full_name,full_name_en,full_name_ar").limit(100),
       supabase.from("lead_lost_reasons").select("id,slug,name_en,name_ar").or(`branch_id.eq.${currentBranchId},branch_id.is.null`).eq("is_active", true).order("position").limit(30),
     ]);
@@ -165,10 +175,11 @@ export default function Leads() {
     return leads.filter((lead) => {
       const matchesSearch = !query || [lead.full_name, lead.phone, lead.complaint, lead.source, lead.campaign_name].filter(Boolean).some((value) => String(value).toLowerCase().includes(query));
       const matchesStage = stageFilter === "all" || lead.stage_id === stageFilter;
+      const matchesLostReason = lostReasonFilter === "all" || lead.lost_reason_id === lostReasonFilter;
       const matchesPriority = priorityFilter === "all" || lead.priority === priorityFilter;
-      return matchesSearch && matchesStage && matchesPriority;
+      return matchesSearch && matchesStage && matchesLostReason && matchesPriority;
     });
-  }, [leads, search, stageFilter, priorityFilter]);
+  }, [leads, search, stageFilter, lostReasonFilter, priorityFilter]);
 
   const activeLeads = useMemo(() => leads.filter(isQueueActive), [leads]);
 
@@ -198,6 +209,14 @@ export default function Leads() {
 
   const queueRows = useMemo(() => queueLeads(filteredLeads, queueTab), [filteredLeads, queueTab]);
   const queueAlert = stats.newFirstResponse > 0 || stats.overdue > 0 || stats.noNext > 0;
+
+  const lostStage = useMemo(() => stages.find((stage) => stage.slug === "lost-lead") ?? null, [stages]);
+  const notInterestedReason = useMemo(() => lostReasons.find((reason) => reason.slug === "not-interested") ?? null, [lostReasons]);
+  const notInterestedLeads = useMemo(
+    () => leads.filter((lead) => lead.stage_id === lostStage?.id && lead.lost_reason_id === notInterestedReason?.id),
+    [leads, lostStage, notInterestedReason],
+  );
+  const suppressionActive = Boolean(notInterestedReason && lostReasonFilter === notInterestedReason.id);
 
   const grouped = useMemo(() => stages.map((stage) => ({ stage, leads: filteredLeads.filter((lead) => lead.stage_id === stage.id) })), [stages, filteredLeads]);
   const uncategorized = filteredLeads.filter((lead) => !lead.stage_id || !stages.some((stage) => stage.id === lead.stage_id));
@@ -236,6 +255,124 @@ export default function Leads() {
       toast.error(error.message);
     }
     setSaving(false);
+  };
+
+  const saveSuppression = async () => {
+    if (!currentBranchId || !lostStage || !notInterestedReason || suppressionSaving) return;
+    if (!canCreate && !canEdit) return;
+    const rawPhone = suppressionForm.phone.trim();
+    if (!rawPhone) {
+      toast.error(isArabic ? "اكتب رقم الهاتف" : "Enter the phone number");
+      return;
+    }
+    setSuppressionSaving(true);
+    const nowIso = new Date().toISOString();
+    const normalized = normalizePhone(rawPhone);
+    const note = suppressionForm.notes.trim() || (isArabic ? "تسجيل رقم غير مهتم" : "Not interested number");
+    const fail = (error: unknown) => {
+      const copy = deskFailure(error, lang, isArabic ? "تعذّر حفظ الرقم" : "Could not save the number");
+      toast.error(copy.title, { description: copy.description });
+    };
+    try {
+      const { data: existingRows, error: findError } = await supabase
+        .from("leads")
+        .select("id,stage_id,lost_reason_id")
+        .eq("branch_id", currentBranchId)
+        .eq("phone_normalized", normalized)
+        .is("deleted_at", null)
+        .limit(1);
+      if (findError) { fail(findError); return; }
+      const existing = (existingRows ?? [])[0] as { id: string; stage_id: string | null; lost_reason_id: string | null } | undefined;
+      if (existing?.stage_id === lostStage.id && existing.lost_reason_id === notInterestedReason.id) {
+        toast.message(isArabic ? "الرقم مسجل بالفعل كغير مهتم" : "This number is already in the not-interested list");
+        setSuppressionOpen(false);
+        setView("board");
+        setStageFilter(lostStage.id);
+        setLostReasonFilter(notInterestedReason.id);
+        return;
+      }
+      const activity = {
+        activity_type: "marked_lost",
+        channel: "crm",
+        body: note,
+        metadata: { reason_id: notInterestedReason.id, source: suppressionForm.source } as import("@/integrations/supabase/types").Json,
+        created_by: user?.id ?? null,
+      };
+      if (existing) {
+        const { data, error } = await supabase.from("leads").update({
+          stage_id: lostStage.id,
+          lost_reason_id: notInterestedReason.id,
+          lost_notes: suppressionForm.notes.trim() || null,
+          next_followup_at: null,
+          last_activity_at: nowIso,
+        }).eq("id", existing.id).select("id");
+        if (error) { fail(error); return; }
+        if (rowsWritten(data) === 0) { fail(null); return; }
+        const { error: activityError } = await supabase.from("lead_activities").insert({ lead_id: existing.id, branch_id: currentBranchId, ...activity });
+        if (activityError) fail(activityError);
+        toast.success(isArabic ? "تم تحويل الرقم إلى غير مهتم" : "Number moved to not interested");
+      } else {
+        const { data, error } = await supabase.from("leads").insert({
+          branch_id: currentBranchId,
+          full_name: suppressionForm.full_name.trim() || (isArabic ? "غير مهتم" : "Not interested"),
+          phone: rawPhone,
+          phone_normalized: normalized,
+          source: suppressionForm.source || "manual",
+          stage_id: lostStage.id,
+          lost_reason_id: notInterestedReason.id,
+          lost_notes: suppressionForm.notes.trim() || null,
+          priority: "low",
+          lead_score: 0,
+          next_followup_at: null,
+          assigned_to: user?.id ?? null,
+          created_by: user?.id ?? null,
+          last_activity_at: nowIso,
+        }).select("id").single();
+        if (error) { fail(error); return; }
+        const { error: activityError } = await supabase.from("lead_activities").insert({ lead_id: data.id, branch_id: currentBranchId, ...activity });
+        if (activityError) fail(activityError);
+        toast.success(isArabic ? "تمت إضافة الرقم كغير مهتم" : "Number added to not interested");
+      }
+      setSuppressionOpen(false);
+      setSuppressionForm({ phone: "", full_name: "", source: "manual", notes: "" });
+      setView("board");
+      setStageFilter(lostStage.id);
+      setLostReasonFilter(notInterestedReason.id);
+      await load();
+    } finally {
+      setSuppressionSaving(false);
+    }
+  };
+
+  const exportSuppression = async () => {
+    if (!currentBranchId || !lostStage || !notInterestedReason) return;
+    const { data, error } = await supabase
+      .from("leads")
+      .select("full_name,phone,phone_normalized,source,campaign_name,lost_notes,created_at")
+      .eq("branch_id", currentBranchId)
+      .eq("stage_id", lostStage.id)
+      .eq("lost_reason_id", notInterestedReason.id)
+      .is("deleted_at", null)
+      .order("created_at", { ascending: false })
+      .limit(5000);
+    if (error) {
+      const copy = deskFailure(error, lang, isArabic ? "تعذّر تصدير الأرقام" : "Could not export the numbers");
+      toast.error(copy.title, { description: copy.description });
+      return;
+    }
+    const rows = (data ?? []) as import("@/lib/leadSuppression").SuppressionLeadRow[];
+    if (!rows.length) {
+      toast.message(isArabic ? "لا توجد أرقام غير مهتمة للتصدير" : "No not-interested numbers to export");
+      return;
+    }
+    const csv = buildSuppressionCsv(rows, lang === "ar" ? notInterestedReason.name_ar : notInterestedReason.name_en);
+    const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `zmedico-not-interested-${localDateOnly(new Date())}.csv`;
+    link.click();
+    URL.revokeObjectURL(url);
+    toast.success(isArabic ? `تم تصدير ${rows.length} رقماً` : `Exported ${rows.length} numbers`);
   };
 
   const moveLead = async (lead: Lead, stageId: string) => {
@@ -362,6 +499,7 @@ export default function Leads() {
           <Button variant={view === "queue" ? "default" : "outline"} size="sm" onClick={() => setView("queue")} className="gap-2"><ListChecks className="size-4" />{isArabic ? "طابوري" : "My queue"}</Button>
           <Button variant={view === "board" ? "default" : "outline"} size="sm" onClick={() => setView("board")} className="gap-2"><LayoutGrid className="size-4" />{isArabic ? "لوحة المراحل" : "Pipeline"}</Button>
           <Button variant="outline" onClick={() => navigate("/leads/analytics")} className="gap-2"><TrendingUp className="size-4" />{isArabic ? "التحليلات وKPI" : "Analytics & KPI"}</Button>
+          {(canCreate || canEdit) ? <Button variant="outline" onClick={() => { setSuppressionForm({ phone: "", full_name: "", source: "manual", notes: "" }); setSuppressionOpen(true); }} className="gap-2"><UserX className="size-4" />{isArabic ? "رقم غير مهتم" : "Not interested"}</Button> : null}
           {canCreate ? <Button onClick={() => setNewOpen(true)} className="gap-2"><Plus className="size-4" />{isArabic ? "عميل محتمل جديد" : "New lead"}</Button> : null}
         </div>
       </div>
@@ -410,8 +548,41 @@ export default function Leads() {
       <Card className="border-border/70 p-4 shadow-sm">
         <div className="flex flex-col gap-3 md:flex-row md:items-center">
           <div className="relative flex-1"><Search className="pointer-events-none absolute start-3 top-2.5 size-4 text-muted-foreground" /><Input className="ps-9" value={search} onChange={(event) => setSearch(event.target.value)} placeholder={isArabic ? "ابحث بالاسم أو الهاتف أو المصدر…" : "Search by name, phone, or source…"} /></div>
-          <div className="flex items-center gap-2"><Filter className="size-4 text-muted-foreground" /><Select value={stageFilter} onValueChange={setStageFilter}><SelectTrigger className="w-[180px]"><SelectValue placeholder={isArabic ? "كل المراحل" : "All stages"} /></SelectTrigger><SelectContent><SelectItem value="all">{isArabic ? "كل المراحل" : "All stages"}</SelectItem>{stages.map((stage) => <SelectItem key={stage.id} value={stage.id}>{stageName(stage, lang)}</SelectItem>)}</SelectContent></Select><Select value={priorityFilter} onValueChange={setPriorityFilter}><SelectTrigger className="w-[140px]"><SelectValue placeholder={isArabic ? "كل الأولويات" : "All priorities"} /></SelectTrigger><SelectContent><SelectItem value="all">{isArabic ? "كل الأولويات" : "All priorities"}</SelectItem>{(["urgent", "high", "medium", "low"] as LeadPriority[]).map((priority) => <SelectItem key={priority} value={priority}>{priorityLabel(priority, lang)}</SelectItem>)}</SelectContent></Select></div>
+          <div className="flex items-center gap-2"><Filter className="size-4 text-muted-foreground" /><Select value={stageFilter} onValueChange={(value) => { setStageFilter(value); setLostReasonFilter("all"); }}><SelectTrigger className="w-[180px]"><SelectValue placeholder={isArabic ? "كل المراحل" : "All stages"} /></SelectTrigger><SelectContent><SelectItem value="all">{isArabic ? "كل المراحل" : "All stages"}</SelectItem>{stages.map((stage) => <SelectItem key={stage.id} value={stage.id}>{stageName(stage, lang)}</SelectItem>)}</SelectContent></Select><Select value={priorityFilter} onValueChange={setPriorityFilter}><SelectTrigger className="w-[140px]"><SelectValue placeholder={isArabic ? "كل الأولويات" : "All priorities"} /></SelectTrigger><SelectContent><SelectItem value="all">{isArabic ? "كل الأولويات" : "All priorities"}</SelectItem>{(["urgent", "high", "medium", "low"] as LeadPriority[]).map((priority) => <SelectItem key={priority} value={priority}>{priorityLabel(priority, lang)}</SelectItem>)}</SelectContent></Select></div>
         </div>
+        {(notInterestedReason && lostStage) || canExport ? (
+          <div className="mt-3 flex flex-wrap items-center gap-2 border-t pt-3">
+            {notInterestedReason && lostStage ? (
+              <Button
+                type="button"
+                size="sm"
+                variant={suppressionActive ? "default" : "outline"}
+                className="gap-2"
+                onClick={() => {
+                  if (suppressionActive) {
+                    setStageFilter("all");
+                    setLostReasonFilter("all");
+                  } else {
+                    setView("board");
+                    setStageFilter(lostStage.id);
+                    setLostReasonFilter(notInterestedReason.id);
+                  }
+                }}
+              >
+                <UserX className="size-4" />
+                {isArabic ? "غير مهتمين" : "Not interested"}
+                <Badge variant={suppressionActive ? "secondary" : "outline"}>{notInterestedLeads.length}</Badge>
+              </Button>
+            ) : null}
+            {canExport ? (
+              <Button type="button" size="sm" variant="outline" className="gap-2" onClick={() => void exportSuppression()}>
+                <Download className="size-4" />
+                {isArabic ? "تصدير أرقام الاستبعاد" : "Export exclusion numbers"}
+              </Button>
+            ) : null}
+            {canExport ? <span className="text-[11px] text-muted-foreground">{isArabic ? "لميتا: استخدم عمود phone_e164" : "For Meta: use the phone_e164 column"}</span> : null}
+          </div>
+        ) : null}
       </Card>
 
       {view === "queue" && (
@@ -456,6 +627,48 @@ export default function Leads() {
           {uncategorized.length ? <Card className="min-h-[300px] border-dashed p-3"><div className="mb-3 flex items-center justify-between"><h2 className="text-sm font-bold">{isArabic ? "غير مصنف" : "Uncategorized"}</h2><Badge variant="secondary">{uncategorized.length}</Badge></div><div className="space-y-3">{uncategorized.map((lead) => <LeadCard key={lead.id} lead={lead} lang={lang} staffName={staffName} onOpen={() => navigate(`/leads/${lead.id}`)} onMove={moveLead} stages={stages} onOutcome={() => openOutcome(lead)} />)}</div></Card> : null}
         </div>
       )) : null}
+
+      <Dialog open={suppressionOpen} onOpenChange={(open) => { if (!suppressionSaving) setSuppressionOpen(open); }}>
+        <DialogContent dir={isArabic ? "rtl" : "ltr"} className="sm:max-w-lg">
+          <DialogHeader><DialogTitle>{isArabic ? "تسجيل رقم غير مهتم" : "Add a not-interested number"}</DialogTitle></DialogHeader>
+          <div className="space-y-4">
+            <p className="rounded-md border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-muted-foreground">
+              {isArabic
+                ? "الرقم هيتسجل كعميل خاسر بسبب «غير مهتم»، ويظهر في فلتر غير مهتمين، ويُستخدم في تصدير أرقام الاستبعاد لميتا."
+                : "The number is stored as a lost lead with the not-interested reason. It appears in the not-interested filter and in the Meta exclusion export."}
+            </p>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="space-y-2">
+                <Label htmlFor="supp-phone">{isArabic ? "رقم الهاتف" : "Phone number"}</Label>
+                <Input id="supp-phone" dir="ltr" translate="no" value={suppressionForm.phone} onChange={(event) => setSuppressionForm((current) => ({ ...current, phone: event.target.value }))} />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="supp-name">{isArabic ? "الاسم (اختياري)" : "Name (optional)"}</Label>
+                <Input id="supp-name" value={suppressionForm.full_name} onChange={(event) => setSuppressionForm((current) => ({ ...current, full_name: event.target.value }))} />
+              </div>
+            </div>
+            <div className="space-y-2">
+              <Label>{isArabic ? "المصدر" : "Source"}</Label>
+              <Select value={suppressionForm.source} onValueChange={(value) => setSuppressionForm((current) => ({ ...current, source: value }))}>
+                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  {["manual", "whatsapp", "facebook", "instagram"].map((source) => <SelectItem key={source} value={source}>{sourceLabel(source, lang)}</SelectItem>)}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="supp-notes">{isArabic ? "ملاحظات" : "Notes"}</Label>
+              <Textarea id="supp-notes" rows={2} value={suppressionForm.notes} onChange={(event) => setSuppressionForm((current) => ({ ...current, notes: event.target.value }))} placeholder={isArabic ? "مثال: قال مش مهتم بالعلاج / رقم غلط / خارج المنطقة…" : "e.g. not interested, wrong number, out of area…"} />
+            </div>
+          </div>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => setSuppressionOpen(false)} disabled={suppressionSaving}>{isArabic ? "إلغاء" : "Cancel"}</Button>
+            <Button type="button" onClick={() => void saveSuppression()} disabled={suppressionSaving || !suppressionForm.phone.trim()}>
+              {suppressionSaving ? (isArabic ? "جارٍ الحفظ…" : "Saving…") : (isArabic ? "حفظ كغير مهتم" : "Save as not interested")}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <Dialog open={Boolean(outcomeLead)} onOpenChange={(next) => { if (!next && !outcomeSaving) { setOutcomeLead(null); setOutcomeKind(null); setOutcomeNote(""); setLostReasonId(""); } }}>
         <DialogContent dir={isArabic ? "rtl" : "ltr"} className="max-h-[90vh] overflow-y-auto">

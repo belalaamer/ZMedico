@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Plus, Send, RefreshCw, Trash2, Search } from "lucide-react";
+import { Plus, Send, RefreshCw, Trash2, Search, MessageCircle, Check } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { notConfirmedCopy, rowsWritten } from "@/lib/writeOutcome";
+import { buildWhatsAppLink } from "@/lib/whatsapp";
 import { useDataSync } from "@/lib/dataSync";
 import { useI18n } from "@/contexts/I18nContext";
 import { useBranch } from "@/contexts/BranchContext";
@@ -35,8 +36,9 @@ type Reminder = {
   reminder_type: "sms" | "email" | "whatsapp" | "push";
   scheduled_time: string;
   message_ar: string; message_en: string;
-  status: "pending" | "sent" | "failed" | "cancelled";
+  status: "pending" | "sent" | "failed" | "cancelled" | "manual";
   sent_at: string | null; error_message: string | null;
+  destination_phone?: string | null;
 };
 
 type Patient = { id: string; first_name_en: string | null; last_name_en: string | null; first_name_ar: string | null; last_name_ar: string | null; name_language: "ar" | "en" | null; phone: string | null };
@@ -46,6 +48,7 @@ const statusColor: Record<Reminder["status"], string> = {
   sent: "bg-emerald-500/10 text-emerald-600 border-0",
   failed: "bg-destructive/10 text-destructive border-0",
   cancelled: "bg-muted text-muted-foreground border-0",
+  manual: "bg-blue-500/10 text-blue-700 border-0 dark:text-blue-300",
 };
 
 export default function ScheduledReminders() {
@@ -117,6 +120,7 @@ export default function ScheduledReminders() {
   }).length;
   const upcomingCount = items.filter((r) => new Date(r.scheduled_time) > new Date() && r.status === "pending").length;
   const pendingCount = items.filter((r) => r.status === "pending").length;
+  const manualCount = items.filter((r) => r.status === "manual").length;
 
   const patientName = (id: string | null) => patientDisplayName(id ? patientNames[id] : null, lang);
 
@@ -146,6 +150,18 @@ export default function ScheduledReminders() {
     if (rowsWritten(data) === 0) { toast({ title: notConfirmedCopy(lang, "save"), variant: "destructive" }); load(); return; }
     load();
   };
+  const openWhatsApp = (r: Reminder) => {
+    let digits = String(r.destination_phone || patientNames[r.patient_id ?? ""]?.phone || "").replace(/\D/g, "");
+    if (digits.startsWith("00")) digits = digits.slice(2);
+    if (digits.startsWith("0")) digits = `20${digits.slice(1)}`;
+    const link = digits ? buildWhatsAppLink(digits, lang === "ar" ? r.message_ar : r.message_en) : null;
+    if (!link) {
+      toast({ title: lang === "ar" ? "لا يوجد رقم هاتف للإرسال" : "No phone number to send to", variant: "destructive" });
+      return;
+    }
+    window.open(link, "_blank", "noopener,noreferrer");
+  };
+
   const sendNow = async (id: string) => {
     if (sending.current) return;
     sending.current = true; setSendingState(true);
@@ -206,10 +222,11 @@ export default function ScheduledReminders() {
 
   return (
     <div className="space-y-6">
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+      <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
         <Card><CardContent className="p-4"><div className="text-xs text-muted-foreground">{t("today")}</div><div className="text-2xl font-bold">{todayCount}</div></CardContent></Card>
         <Card><CardContent className="p-4"><div className="text-xs text-muted-foreground">{t("upcoming")}</div><div className="text-2xl font-bold">{upcomingCount}</div></CardContent></Card>
         <Card><CardContent className="p-4"><div className="text-xs text-muted-foreground">{t("pending")}</div><div className="text-2xl font-bold">{pendingCount}</div></CardContent></Card>
+        <Card><CardContent className="p-4"><div className="text-xs text-muted-foreground">{t("manualSend")}</div><div className="text-2xl font-bold text-blue-700 dark:text-blue-300">{manualCount}</div></CardContent></Card>
       </div>
 
       <div className="flex items-center gap-2 flex-wrap">
@@ -222,6 +239,7 @@ export default function ScheduledReminders() {
           <SelectContent>
             <SelectItem value="all">{t("all")}</SelectItem>
             <SelectItem value="pending">{t("pending")}</SelectItem>
+            <SelectItem value="manual">{t("manualSend")}</SelectItem>
             <SelectItem value="sent">{t("sent")}</SelectItem>
             <SelectItem value="failed">{t("failed")}</SelectItem>
           </SelectContent>
@@ -330,6 +348,16 @@ export default function ScheduledReminders() {
                         <Button size="icon" variant="ghost" title={t("sendNow")} onClick={() => sendNow(r.id)} disabled={sendingState}>
                           <Send className="size-4" />
                         </Button>
+                      )}
+                      {(r.status === "manual" || (r.status === "failed" && r.reminder_type === "whatsapp")) && (
+                        <>
+                          <Button size="icon" variant="ghost" title={lang === "ar" ? "فتح واتساب" : "Open WhatsApp"} aria-label={lang === "ar" ? "فتح واتساب" : "Open WhatsApp"} onClick={() => openWhatsApp(r)}>
+                            <MessageCircle className="size-4 text-[#128C7E]" />
+                          </Button>
+                          <Button size="icon" variant="ghost" title={lang === "ar" ? "تم الإرسال" : "Mark sent"} aria-label={lang === "ar" ? "تم الإرسال" : "Mark sent"} onClick={() => void markSent(r.id)}>
+                            <Check className="size-4 text-emerald-600" />
+                          </Button>
+                        </>
                       )}
                       <Button size="icon" variant="ghost" title={lang === "ar" ? "إعادة جدولة" : "Reschedule"} aria-label={lang === "ar" ? "إعادة جدولة" : "Reschedule"} onClick={() => openReschedule(r)}>
                         <RefreshCw className="size-4" />

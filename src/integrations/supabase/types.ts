@@ -10432,7 +10432,7 @@ export type Database = {
       po_status: "draft" | "pending" | "partial" | "received" | "cancelled"
       prescription_status: "active" | "completed" | "cancelled"
       reminder_channel: "sms" | "email" | "whatsapp" | "push"
-      reminder_status: "pending" | "sent" | "failed" | "cancelled"
+      reminder_status: "pending" | "sent" | "failed" | "cancelled" | "manual"
       report_category:
         | "financial"
         | "operational"
@@ -10696,7 +10696,7 @@ export const Constants = {
       po_status: ["draft", "pending", "partial", "received", "cancelled"],
       prescription_status: ["active", "completed", "cancelled"],
       reminder_channel: ["sms", "email", "whatsapp", "push"],
-      reminder_status: ["pending", "sent", "failed", "cancelled"],
+      reminder_status: ["pending", "sent", "failed", "cancelled", "manual"],
       report_category: [
         "financial",
         "operational",

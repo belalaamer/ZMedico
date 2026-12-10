@@ -143,6 +143,7 @@ export const REMINDER_STATUS_KEY: Record<E<"reminder_status">, DictKey> = {
   sent: "sent",
   failed: "failed",
   cancelled: "cancelled",
+  manual: "manual",
 };
 
 export const REPORT_FREQUENCY_KEY: Record<E<"report_frequency">, DictKey> = {

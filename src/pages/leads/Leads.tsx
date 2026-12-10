@@ -15,6 +15,7 @@ import { useI18n } from "@/contexts/I18nContext";
 import { supabase } from "@/integrations/supabase/client";
 import { notConfirmedCopy, rowsWritten } from "@/lib/writeOutcome";
 import { deskFailure } from "@/lib/deskFailure";
+import { localDateOnly } from "@/lib/localDate";
 import { buildSuppressionCsv } from "@/lib/leadSuppression";
 import { useAuthorization } from "@/lib/authz/useAuthorization";
 import { buildWhatsAppLink } from "@/lib/whatsapp";
@@ -368,7 +369,7 @@ export default function Leads() {
     const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
     const link = document.createElement("a");
     link.href = url;
-    link.download = `zmedico-not-interested-${new Date().toISOString().slice(0, 10)}.csv`;
+    link.download = `zmedico-not-interested-${localDateOnly(new Date())}.csv`;
     link.click();
     URL.revokeObjectURL(url);
     toast.success(isArabic ? `تم تصدير ${rows.length} رقماً` : `Exported ${rows.length} numbers`);

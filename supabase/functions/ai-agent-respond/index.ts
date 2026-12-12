@@ -36,6 +36,7 @@ import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient, type SupabaseClient } from "jsr:@supabase/supabase-js@2";
 import { getAIProvider, type ProviderMessage } from "../_shared/ai-provider.ts";
 import { dispatchTool, TOOL_DEFINITIONS, type TrustedContext } from "../_shared/ai-tools.ts";
+import { formatMemoryContext, recallMemory } from "../_shared/memory.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -147,7 +148,7 @@ Deno.serve(async (req: Request) => {
   // 1. Load conversation + trusted context.
   const { data: conversation, error: convError } = await supabase
     .from("conversations")
-    .select("id, tenant_id, branch_id, channel_account_id, external_contact_id, status, state")
+    .select("id, tenant_id, branch_id, channel_account_id, external_contact_id, patient_id, status, state")
     .eq("id", conversationId)
     .maybeSingle();
 
@@ -243,7 +244,20 @@ Deno.serve(async (req: Request) => {
       text: m.content as string,
     }));
 
-  const systemInstruction = buildSystemInstruction(settings);
+  // Patient-memory recall (phase 1, behind memory_tenant_settings flag,
+  // default OFF). Fail-soft by design: recallMemory returns [] on flag-off,
+  // unknown patient, or any error, and the turn proceeds exactly as before.
+  // The query is the patient's latest message; bank identity comes from the
+  // conversation row resolved server-side above, never from caller input.
+  const lastPatientMessage = [...history].reverse().find((m) => m.role === "user")?.text ?? "";
+  const memoryFacts = await recallMemory(
+    supabase,
+    conversation.tenant_id,
+    conversation.patient_id ?? null,
+    lastPatientMessage,
+  );
+  const systemInstruction =
+    buildSystemInstruction(settings) + formatMemoryContext(memoryFacts);
   const provider = getAIProvider(resolvedApiKey as string, providerConfig.model ?? undefined);
 
   let finalText: string | null = null;

@@ -1,0 +1,104 @@
+-- DRAFT ONLY -- NOT APPLIED. Applying this is a production write and
+-- needs Belal's separate approval, after secrets + function deploy.
+--
+-- Memory retain scheduler, mirroring the send-reminder pattern
+-- (migration 20260803090130): shared secret generated into Vault, never
+-- hardcoded or printed; dispatcher reads it at call time.
+--
+-- MANUAL STEP (cannot be done from SQL): the same value must be set as
+-- the MEMORY_RETAIN_CRON_SECRET Edge Function secret. Read it from
+-- Dashboard -> Vault -> memory_retain_cron_secret. Until then calls get
+-- 403 and do nothing -- harmless while the memory flag is off.
+--
+-- Idempotent: safe to re-run. Rollback: cron.unschedule at the bottom.
+
+-- 1) Shared secret, only if absent.
+DO $$
+DECLARE
+  v_secret text;
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM vault.secrets WHERE name = 'memory_retain_cron_secret') THEN
+    v_secret := encode(gen_random_bytes(32), 'hex');
+    PERFORM vault.create_secret(
+      v_secret,
+      'memory_retain_cron_secret',
+      'Shared bearer secret used by pg_cron to invoke the memory-retain Edge Function. Must match the MEMORY_RETAIN_CRON_SECRET Edge Function secret.'
+    );
+  END IF;
+END $$;
+
+-- 2) Dispatcher: idle conversations of flag-enabled tenants only.
+--    Watermark without a new table: a conversation needs retain when it
+--    has messages newer than the newest memory_fact stored from it
+--    (source_ref = conversation id), or no facts from it yet. This makes
+--    re-runs cheap and prevents re-billing extraction for unchanged
+--    conversations. Batch cap 20 per cycle bounds neuron spend.
+CREATE OR REPLACE FUNCTION public.dispatch_memory_retain()
+RETURNS integer
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_secret text;
+  v_conv record;
+  v_count integer := 0;
+BEGIN
+  SELECT decrypted_secret INTO v_secret
+  FROM vault.decrypted_secrets
+  WHERE name = 'memory_retain_cron_secret';
+  IF v_secret IS NULL THEN
+    RAISE WARNING 'memory_retain_cron_secret missing from Vault; skipping';
+    RETURN 0;
+  END IF;
+
+  FOR v_conv IN
+    SELECT c.id
+    FROM public.conversations c
+    JOIN public.memory_tenant_settings s
+      ON s.tenant_id = c.tenant_id AND s.memory_enabled = true
+    WHERE c.patient_id IS NOT NULL
+      AND c.last_message_at < now() - interval '30 minutes'
+      AND c.last_message_at > now() - interval '7 days'
+      AND NOT EXISTS (
+        SELECT 1 FROM public.memory_facts f
+        WHERE f.source_ref = c.id::text
+          AND f.created_at >= c.last_message_at
+      )
+    ORDER BY c.last_message_at ASC
+    LIMIT 20
+  LOOP
+    PERFORM net.http_post(
+      url     := 'https://rqcmnfzfytyyicelvifk.supabase.co/functions/v1/memory-retain',
+      headers := jsonb_build_object(
+                   'Content-Type', 'application/json',
+                   'Authorization', 'Bearer ' || v_secret
+                 ),
+      body    := jsonb_build_object('conversation_id', v_conv.id),
+      timeout_milliseconds := 60000
+    );
+    v_count := v_count + 1;
+  END LOOP;
+  RETURN v_count;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.dispatch_memory_retain() FROM PUBLIC, anon, authenticated;
+
+-- 3) Schedule every 15 minutes. Idempotent.
+DO $$
+BEGIN
+  PERFORM cron.unschedule('memory-retain-idle-conversations');
+EXCEPTION WHEN OTHERS THEN NULL;
+END $$;
+
+SELECT cron.schedule(
+  'memory-retain-idle-conversations',
+  '*/15 * * * *',
+  $$SELECT public.dispatch_memory_retain()$$
+);
+
+-- ROLLBACK (run manually to stop scheduling; flag-off alone also stops
+-- all work because the dispatcher joins on memory_enabled = true):
+-- SELECT cron.unschedule('memory-retain-idle-conversations');
+-- DROP FUNCTION IF EXISTS public.dispatch_memory_retain();

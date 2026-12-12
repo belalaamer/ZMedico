@@ -64,3 +64,13 @@ verify_jwt = false
 
 [functions.public-subscription-request]
 verify_jwt = false
+
+# Patient-memory retain dispatcher (phase 1, flag OFF everywhere; function
+# not deployed yet). Declared ahead of deployment per the E11 lesson above:
+# memory-retain will be invoked by pg_cron/pg_net with a shared cron secret
+# (same pattern as send-reminder) and authorises inside the function, so
+# gateway JWT verification must stay OFF or cron calls die with 401.
+# ai-agent-respond deliberately gets NO block: Production runs it with
+# verify_jwt = true, invoked by whatsapp-webhook with the service-role JWT.
+[functions.memory-retain]
+verify_jwt = false

@@ -442,7 +442,7 @@ export default function BranchDashboard() {
               </CardTitle>
             </CardHeader>
             <CardContent>
-              <div className="grid grid-cols-3 gap-3 text-sm">
+              <div className="grid grid-cols-1 min-[420px]:grid-cols-3 gap-3 text-sm">
                 <div className="rounded-md border p-3">
                   <div className="text-xs text-muted-foreground">{isAr ? "صباحًا (قبل 12)" : "Morning (<12)"}</div>
                   <div className="text-xl font-semibold">{dayParts.morning}</div>

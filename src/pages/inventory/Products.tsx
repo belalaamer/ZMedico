@@ -252,7 +252,7 @@ export default function Products() {
               <DialogTrigger asChild>
                 <Button className="gradient-primary text-primary-foreground w-full sm:w-auto" onClick={openNew}><Plus className="me-2 size-4" />{t("addProduct")}</Button>
               </DialogTrigger>
-              <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto">
+              <DialogContent className="max-w-3xl max-h-[90dvh] overflow-y-auto">
                 <DialogHeader><DialogTitle>{edit ? t("editProduct") : t("newProduct")}</DialogTitle></DialogHeader>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div className="space-y-2"><Label>{t("sku")}</Label><Input value={form.sku} placeholder="auto" disabled={!!edit} onChange={(e) => setForm({ ...form, sku: e.target.value })} maxLength={40} /></div>
@@ -291,7 +291,7 @@ export default function Products() {
                     <Label>{t("productImage")}</Label>
                     <div className="flex items-center gap-3">
                       <div className="size-20 rounded-lg bg-background flex items-center justify-center overflow-hidden border border-border shrink-0 shadow-sm">
-                        {form.image_url ? <img src={form.image_url} alt="" className="size-full object-cover" /> : <Package className="size-7 text-muted-foreground" />}
+                        {form.image_url ? <img decoding="async" loading="lazy" src={form.image_url} alt="" className="size-full object-cover" /> : <Package className="size-7 text-muted-foreground" />}
                       </div>
                       <div className="flex-1 space-y-2">
                         <div className="flex items-center gap-2">
@@ -342,7 +342,7 @@ export default function Products() {
               return (
                 <div key={p.id} className="flex items-center gap-4 p-4 hover:bg-muted/30 transition-colors">
                   <div className="size-12 rounded-lg bg-muted flex items-center justify-center overflow-hidden border border-border/50 shadow-sm shrink-0">
-                    {p.image_url ? <img src={p.image_url} alt={p.name_en} className="size-full object-cover" /> : <Package className="size-5 text-muted-foreground" />}
+                    {p.image_url ? <img decoding="async" loading="lazy" src={p.image_url} alt={p.name_en} className="size-full object-cover" /> : <Package className="size-5 text-muted-foreground" />}
                   </div>
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-2 flex-wrap">

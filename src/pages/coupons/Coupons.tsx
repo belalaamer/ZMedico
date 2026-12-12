@@ -146,7 +146,7 @@ export default function CouponsPage() {
                 <Plus className="me-2 size-4" />{lang === "ar" ? "كوبون جديد" : "New coupon"}
               </Button>
             </DialogTrigger>
-            <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
+            <DialogContent className="max-w-2xl max-h-[90dvh] overflow-y-auto">
               <DialogHeader><DialogTitle>{lang === "ar" ? "كوبون جديد" : "New coupon"}</DialogTitle></DialogHeader>
               <form onSubmit={save} className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div className="space-y-2">

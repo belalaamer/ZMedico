@@ -43,6 +43,8 @@ async function assertNoHorizontalOverflow(page: Page, path: string) {
     `Horizontal overflow on ${path}: scrollWidth=${layout.scrollWidth} > clientWidth=${layout.clientWidth}`,
   ).toBeLessThanOrEqual(layout.clientWidth + 1);
   expect(layout.rootText, `Blank root on ${path}`).not.toBe("");
+  await expect(page.locator('link[rel="manifest"]')).toHaveAttribute("href", "/manifest.webmanifest");
+  await expect(page.locator('meta[name="theme-color"]')).toHaveAttribute("content", "#3a1a5e");
 }
 
 test.describe("public unauthenticated mobile smoke", () => {
@@ -74,7 +76,7 @@ test.describe("public unauthenticated mobile smoke", () => {
     await expect(signIn).toHaveAttribute("href", "/auth");
     const box = await signIn.boundingBox();
     expect(box, "Mobile Sign in link has no layout").not.toBeNull();
-    expect(box!.height, "Mobile Sign in target is too small").toBeGreaterThanOrEqual(32);
+    expect(box!.height, "Mobile Sign in target is too small").toBeGreaterThanOrEqual(44);
     expect(errors, `Uncaught errors on /:\n${errors.join("\n")}`).toEqual([]);
   });
 

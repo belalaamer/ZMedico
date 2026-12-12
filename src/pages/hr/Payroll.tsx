@@ -486,7 +486,7 @@ export default function Payroll() {
               {openDetails && <span className="ms-2 text-sm text-muted-foreground font-normal">— {profName(openDetails.staff_id)}</span>}
             </DialogTitle>
           </DialogHeader>
-          <div className="overflow-auto max-h-[65vh] rounded-md border">
+          <div className="overflow-auto max-h-[65dvh] rounded-md border">
             {detailLoading ? (
               <div className="p-6 text-center text-muted-foreground text-sm">…</div>
             ) : detailRows.length === 0 ? (

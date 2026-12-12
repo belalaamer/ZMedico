@@ -97,7 +97,7 @@ export function PermissionRoute({ children, module, permission, adminOnly, syste
 
   if (loading || (!isPlatformPath && !branchSelectionReady) || (!isPlatformPath && currentBranchId && modulesLoading)) {
     return (
-      <div className="min-h-[40vh] flex items-center justify-center" role="status" aria-live="polite">
+      <div className="min-h-[40dvh] flex items-center justify-center" role="status" aria-live="polite">
         <div className="flex flex-col items-center gap-3 text-muted-foreground">
           <div className="size-8 rounded-full border-4 border-primary/20 border-t-primary animate-spin" aria-hidden="true" />
           <span className="text-sm">{t("loadingPermissions")}</span>
@@ -108,7 +108,7 @@ export function PermissionRoute({ children, module, permission, adminOnly, syste
 
   if (!isPlatformPath && !currentBranchId) {
     return (
-      <div className="min-h-[60vh] flex items-center justify-center p-6">
+      <div className="min-h-[60dvh] flex items-center justify-center p-6">
         <div className="max-w-md text-center space-y-3">
           <ShieldAlert className="mx-auto size-10 text-muted-foreground" />
           <h2 className="text-xl font-bold">{t("selectBranch") || "Select a clinic workspace"}</h2>
@@ -120,7 +120,7 @@ export function PermissionRoute({ children, module, permission, adminOnly, syste
 
   if (entitlementBlocked) {
     return (
-      <div className="min-h-[60vh] flex items-center justify-center p-6">
+      <div className="min-h-[60dvh] flex items-center justify-center p-6">
         <div className="max-w-md text-center space-y-4">
           <div className="mx-auto size-14 rounded-full bg-muted text-muted-foreground flex items-center justify-center">
             <ShieldAlert className="size-7" />
@@ -177,7 +177,7 @@ export function PermissionRoute({ children, module, permission, adminOnly, syste
   }
 
   return (
-    <div className="min-h-[60vh] flex items-center justify-center p-6">
+    <div className="min-h-[60dvh] flex items-center justify-center p-6">
       {isSettingsPath ? <SettingsShadowProbeMount path={pathname} /> : null}
       {isPatientsPath ? <PatientsShadowProbeMount path={pathname} /> : null}
       {isMedicalPath ? <MedicalRecordsShadowProbeMount path={pathname} /> : null}

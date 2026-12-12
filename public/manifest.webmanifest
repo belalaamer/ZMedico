@@ -1,0 +1,29 @@
+{
+  "name": "ZMedico",
+  "short_name": "ZMedico",
+  "description": "ZMedico is an all-in-one clinic management system for every specialty: patients, appointments, invoices and branches in one place.",
+  "id": "/workspace",
+  "start_url": "/workspace",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "lang": "ar",
+  "dir": "rtl",
+  "background_color": "#f7f8fb",
+  "theme_color": "#3a1a5e",
+  "categories": ["business", "medical", "productivity"],
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/og-image.png",
+      "sizes": "1920x1080",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}

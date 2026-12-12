@@ -234,7 +234,7 @@ export default function StockOverview() {
         {filtered.length === 0 ? (
           <div className="p-8 text-center text-muted-foreground text-sm">{t("noProducts")}</div>
         ) : (
-          <div className="divide-y divide-border max-h-[60vh] overflow-y-auto">
+          <div className="divide-y divide-border max-h-[60dvh] overflow-y-auto">
             {filtered.map((r, i) => {
               const status = r.quantity <= 0 ? { l: t("outOfStock"), c: "status-departed" }
                 : r.quantity <= r.product.min_stock_level ? { l: t("lowStock"), c: "status-progress" }

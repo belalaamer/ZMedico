@@ -156,7 +156,7 @@ export default function StaffDetail() {
       <Link to="/hr/staff" className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"><ArrowLeft className="size-4" /> {t("staffDirectory")}</Link>
       <Card className="p-5 shadow-card flex items-center gap-4">
         <div className="size-16 rounded-full bg-primary/10 text-primary flex items-center justify-center overflow-hidden">
-          {staff.profile_image_url ? <img src={staff.profile_image_url} alt="" className="w-full h-full object-cover" /> : <User className="size-8" />}
+          {staff.profile_image_url ? <img decoding="async" loading="lazy" src={staff.profile_image_url} alt="" className="w-full h-full object-cover" /> : <User className="size-8" />}
         </div>
         <div className="flex-1 min-w-0">
           <div className="text-xl font-bold">{profile?.full_name ?? profile?.email}</div>

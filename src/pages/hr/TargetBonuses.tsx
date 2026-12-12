@@ -191,7 +191,7 @@ export default function TargetBonusesPage() {
               <Plus className="me-2 size-4" />{lang === "ar" ? "هدف جديد" : "New target"}
             </Button>
           </DialogTrigger>
-          <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
+          <DialogContent className="max-w-2xl max-h-[90dvh] overflow-y-auto">
             <DialogHeader><DialogTitle>{lang === "ar" ? "هدف جديد" : "New target"}</DialogTitle></DialogHeader>
             <form onSubmit={handleCreate} className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div className="space-y-2 sm:col-span-2">

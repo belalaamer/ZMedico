@@ -64,7 +64,7 @@ export default function ProductDetail() {
       <Card className="p-6 shadow-card">
         <div className="flex items-start gap-4 flex-wrap">
           <div className="size-20 rounded-xl bg-muted flex items-center justify-center overflow-hidden">
-            {p.image_url ? <img src={p.image_url} alt={p.name_en} className="size-full object-cover" /> : <Package className="size-8 text-muted-foreground" />}
+            {p.image_url ? <img decoding="async" loading="lazy" src={p.image_url} alt={p.name_en} className="size-full object-cover" /> : <Package className="size-8 text-muted-foreground" />}
           </div>
           <div className="flex-1 min-w-0">
             <div className="flex items-center gap-2 flex-wrap">

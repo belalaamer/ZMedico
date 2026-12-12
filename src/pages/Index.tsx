@@ -79,7 +79,7 @@ export default function Index() {
     <div dir={isAr ? "rtl" : "ltr"} className="min-h-dvh bg-background text-foreground">
       <header className="sticky top-0 z-20 border-b bg-background/95 backdrop-blur">
         <div className="mx-auto flex max-w-7xl items-center justify-between px-4 py-4 sm:px-6">
-          <Link to="/" className="flex items-center gap-2 font-bold text-primary">
+          <Link to="/" className="flex min-h-11 items-center gap-2 font-bold text-primary">
             <span className="flex size-9 items-center justify-center rounded-xl bg-primary text-primary-foreground"><Stethoscope className="size-5" /></span>
             <span>ZMedico</span>
           </Link>
@@ -93,7 +93,7 @@ export default function Index() {
           </div>
           <Button variant="ghost" size="icon" className="sm:hidden" aria-label={isAr ? "فتح القائمة" : "Open menu"} onClick={() => setMenuOpen((value) => !value)}>{menuOpen ? <X className="size-5" /> : <Menu className="size-5" />}</Button>
         </div>
-        {menuOpen ? <div className="border-t px-4 py-4 sm:hidden"><div className="flex flex-col gap-3 text-sm"><a href="#features" onClick={() => setMenuOpen(false)}>{isAr ? "المزايا" : "Features"}</a><a href="#how-it-works" onClick={() => setMenuOpen(false)}>{isAr ? "كيف تعمل" : "How it works"}</a><Link to="/pricing" onClick={() => setMenuOpen(false)}>{isAr ? "الأسعار" : "Pricing"}</Link><div className="flex flex-col gap-2 pt-2"><Button variant="outline" size="sm" className="w-full" onClick={() => setLang(isAr ? "en" : "ar")}><Globe2 className="me-2 size-4" />{isAr ? "English" : "العربية"}</Button><Button asChild variant="outline" size="sm" className="w-full"><Link to="/auth" onClick={() => setMenuOpen(false)}>{isAr ? "تسجيل الدخول" : "Sign in"}</Link></Button><Button asChild size="sm" className="w-full"><Link to="/request-trial" onClick={() => setMenuOpen(false)}>{isAr ? "ابدأ تجربتك" : "Start your trial"}</Link></Button></div></div></div> : null}
+        {menuOpen ? <div className="border-t px-4 py-4 sm:hidden"><div className="flex flex-col gap-1 text-sm"><a className="flex min-h-11 items-center" href="#features" onClick={() => setMenuOpen(false)}>{isAr ? "المزايا" : "Features"}</a><a className="flex min-h-11 items-center" href="#how-it-works" onClick={() => setMenuOpen(false)}>{isAr ? "كيف تعمل" : "How it works"}</a><Link className="flex min-h-11 items-center" to="/pricing" onClick={() => setMenuOpen(false)}>{isAr ? "الأسعار" : "Pricing"}</Link><div className="flex flex-col gap-2 pt-2"><Button variant="outline" size="sm" className="w-full" onClick={() => setLang(isAr ? "en" : "ar")}><Globe2 className="me-2 size-4" />{isAr ? "English" : "العربية"}</Button><Button asChild variant="outline" size="sm" className="w-full"><Link to="/auth" onClick={() => setMenuOpen(false)}>{isAr ? "تسجيل الدخول" : "Sign in"}</Link></Button><Button asChild size="sm" className="w-full"><Link to="/request-trial" onClick={() => setMenuOpen(false)}>{isAr ? "ابدأ تجربتك" : "Start your trial"}</Link></Button></div></div></div> : null}
       </header>
 
       <main>

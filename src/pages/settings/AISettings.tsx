@@ -233,7 +233,7 @@ export default function AISettings() {
   if (!isSystemOwner) {
     return (
       <SettingsLayout>
-        <div className="min-h-[40vh] flex items-center justify-center p-6">
+        <div className="min-h-[40dvh] flex items-center justify-center p-6">
           <div className="max-w-md text-center space-y-4">
             <div className="mx-auto size-14 rounded-full bg-destructive/10 text-destructive flex items-center justify-center">
               <ShieldAlert className="size-7" />

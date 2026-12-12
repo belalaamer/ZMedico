@@ -175,7 +175,7 @@ export default function RolePermissions() {
 
           <div className="p-4">
             <div className="rounded-lg overflow-hidden border border-border">
-              <div className="overflow-x-auto max-h-[70vh] overflow-y-auto">
+              <div className="overflow-x-auto max-h-[70dvh] overflow-y-auto">
                 <table className="w-full text-sm">
                   <thead className="sticky top-0 z-10 backdrop-blur bg-background/90 border-b border-border">
                     <tr>

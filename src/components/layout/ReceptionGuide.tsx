@@ -25,7 +25,7 @@ export function ReceptionGuide() {
   if (loading || !steps.length) return null;
   return <Dialog open={open} onOpenChange={setOpen}>
     <DialogTrigger asChild><Button variant="outline" size="sm" className="shrink-0" aria-label={ar ? "دليل الاستقبال" : "Reception guide"}><span className="sm:hidden">?</span><span className="hidden sm:inline">{ar ? "دليل الاستقبال" : "Reception guide"}</span></Button></DialogTrigger>
-    <DialogContent className="max-h-[85vh] overflow-y-auto">
+    <DialogContent className="max-h-[85dvh] overflow-y-auto">
       <DialogHeader><DialogTitle>{ar ? "دليل الاستقبال السريع" : "Quick reception guide"}</DialogTitle><DialogDescription>{ar ? "اختر الفرع الصحيح أولًا. تظهر الروابط وفق صلاحياتك الحالية." : "Select the correct branch first. Links follow your current permissions."}</DialogDescription></DialogHeader>
       {steps.map(step => <section key={step.path} className="space-y-2 border-b pb-3"><h3 className="font-semibold">{step.title}</h3><p className="text-sm text-muted-foreground">{step.text}</p><Button asChild variant="secondary" size="sm"><Link onClick={() => setOpen(false)} to={currentBranchId ? `${step.path}?branch=${encodeURIComponent(currentBranchId)}` : step.path}>{ar ? "فتح الشاشة" : "Open screen"}</Link></Button></section>)}
     </DialogContent>

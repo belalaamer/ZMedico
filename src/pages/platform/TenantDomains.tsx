@@ -138,7 +138,7 @@ export default function TenantDomains({ tenant, branches, open, onOpenChange }: 
   };
 
   return <Dialog open={open} onOpenChange={onOpenChange}>
-    <DialogContent className="max-h-[90vh] max-w-4xl overflow-y-auto" dir={isAr ? "rtl" : "ltr"}>
+    <DialogContent className="max-h-[90dvh] max-w-4xl overflow-y-auto" dir={isAr ? "rtl" : "ltr"}>
       <DialogHeader><DialogTitle className="flex items-center gap-2"><Globe2 className="size-5 text-primary" />{isAr ? "الدومينات المخصصة" : "Custom domains"} · {tenant?.name}</DialogTitle><p className="text-sm text-muted-foreground">{isAr ? "اربط دومين العميل بعد تفعيل Cloudflare for SaaS. لن يظهر Active قبل نجاح hostname وSSL." : "Connect the tenant domain after Cloudflare for SaaS is configured. It will not become Active until hostname and SSL are active."}</p></DialogHeader>
 
       <div className="space-y-5">

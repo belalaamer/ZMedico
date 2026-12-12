@@ -286,7 +286,7 @@ export default function SubscriptionRequestsPanel({ onChanged }: Props) {
     </Card>
 
     <Dialog open={!!provisionRequest} onOpenChange={closeProvisioning}>
-      <DialogContent className="max-h-[90vh] max-w-4xl overflow-y-auto" dir={isAr ? "rtl" : "ltr"}>
+      <DialogContent className="max-h-[90dvh] max-w-4xl overflow-y-auto" dir={isAr ? "rtl" : "ltr"}>
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2 text-xl"><Rocket className="size-5 text-primary" />{isAr ? "مراجعة إنشاء Workspace" : "Review workspace creation"}</DialogTitle>
           <p className="text-sm text-muted-foreground">{isAr ? "لن يتم إنشاء أي شيء حتى تضغط تأكيد الإنشاء. راجع الخطة والمدة والفرع والوحدات أولًا." : "Nothing will be created until you confirm. Review the plan, term, branch and modules first."}</p>

@@ -207,7 +207,7 @@ export default function PurchaseOrders() {
               <DialogTrigger asChild>
                 <Button className="gradient-primary text-primary-foreground w-full sm:w-auto"><Plus className="me-2 size-4" />{t("newPO")}</Button>
               </DialogTrigger>
-              <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto">
+              <DialogContent className="max-w-3xl max-h-[90dvh] overflow-y-auto">
                 <DialogHeader><DialogTitle>{t("newPO")}</DialogTitle></DialogHeader>
                 <div className="grid sm:grid-cols-3 gap-3">
                   <div className="space-y-2">

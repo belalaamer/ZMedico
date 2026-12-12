@@ -209,7 +209,7 @@ export default function AuthPage() {
     <div className="min-h-dvh grid lg:grid-cols-2 bg-background">
       <div className="hidden lg:flex flex-col justify-between p-10 gradient-primary text-primary-foreground relative overflow-hidden">
         <div className="flex items-center gap-3">
-          {branding ? (branding.logo_url ? <img src={branding.logo_url} alt={brandName} className="size-11 rounded-2xl bg-white/15 object-contain p-1" /> : <div className="size-11 rounded-2xl border border-white/10 bg-white/5" aria-hidden="true" />) : <div className="size-11 rounded-2xl bg-white/15 backdrop-blur flex items-center justify-center"><Stethoscope className="size-6" /></div>}
+          {branding ? (branding.logo_url ? <img decoding="async" loading="lazy" src={branding.logo_url} alt={brandName} className="size-11 rounded-2xl bg-white/15 object-contain p-1" /> : <div className="size-11 rounded-2xl border border-white/10 bg-white/5" aria-hidden="true" />) : <div className="size-11 rounded-2xl bg-white/15 backdrop-blur flex items-center justify-center"><Stethoscope className="size-6" /></div>}
           <div>
             <div className="text-xl font-bold">{brandName}</div>
             {!isBrandedTenantHost ? <div className="text-sm text-white/70">{t("tagline")}</div> : null}
@@ -247,7 +247,7 @@ export default function AuthPage() {
             <div>
               <h2 className="text-2xl font-bold mb-1">{t("welcomeBack")}</h2>
               <div className="mb-6 flex items-center gap-2 text-sm text-muted-foreground">
-                {branding?.logo_url ? <img src={branding.logo_url} alt={brandName} className="size-8 rounded-lg object-contain" /> : null}
+                {branding?.logo_url ? <img decoding="async" loading="lazy" src={branding.logo_url} alt={brandName} className="size-8 rounded-lg object-contain" /> : null}
                 <span>{brandName}</span>
               </div>
               <form onSubmit={handleSignIn} className="space-y-4">
@@ -266,7 +266,7 @@ export default function AuthPage() {
                   <div className="text-end">
                     <Dialog open={resetOpen} onOpenChange={(open) => { if (!resetBusy.current) setResetOpen(open); }}>
                       <DialogTrigger asChild>
-                        <button type="button" disabled={loading} className="text-xs text-primary hover:underline">
+                        <button type="button" disabled={loading} className="inline-flex min-h-11 items-center text-xs text-primary hover:underline">
                           {t("forgotPassword")}
                         </button>
                       </DialogTrigger>

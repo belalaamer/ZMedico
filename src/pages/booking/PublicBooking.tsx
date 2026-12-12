@@ -541,8 +541,8 @@ export default function PublicBooking() {
       ? (isArabic ? "تم تأكيد الموعد" : "Appointment confirmed")
       : (isArabic ? "تم استلام طلب الحجز" : "Booking request received");
     return (
-      <main className="min-h-screen bg-gradient-to-b from-primary/10 via-background to-background px-4 py-8" dir={isArabic ? "rtl" : "ltr"}>
-        <div className="mx-auto flex min-h-[80vh] max-w-xl items-center justify-center">
+      <main className="min-h-dvh bg-gradient-to-b from-primary/10 via-background to-background px-4 py-8" dir={isArabic ? "rtl" : "ltr"}>
+        <div className="mx-auto flex min-h-[80dvh] max-w-xl items-center justify-center">
           <Card className="w-full overflow-hidden border-primary/20 shadow-xl">
             <div className="bg-primary px-6 py-8 text-primary-foreground">
               <div className="mb-4 inline-flex size-14 items-center justify-center rounded-full bg-primary-foreground/15">
@@ -584,7 +584,7 @@ export default function PublicBooking() {
   }
 
   return (
-    <main className="min-h-screen bg-[radial-gradient(circle_at_top_left,hsl(var(--primary)/0.15),transparent_36%),linear-gradient(180deg,hsl(var(--muted)/0.45),hsl(var(--background)))] px-4 py-6 md:px-8 md:py-10" dir={isArabic ? "rtl" : "ltr"}>
+    <main className="min-h-dvh bg-[radial-gradient(circle_at_top_left,hsl(var(--primary)/0.15),transparent_36%),linear-gradient(180deg,hsl(var(--muted)/0.45),hsl(var(--background)))] px-4 py-6 md:px-8 md:py-10" dir={isArabic ? "rtl" : "ltr"}>
       <div className="mx-auto max-w-5xl">
         {/* The language button is `shrink-0`, so an unwrapping row lets any font
             wider than Inter push it past the screen: CI measured it at 320 px

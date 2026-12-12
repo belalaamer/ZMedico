@@ -711,7 +711,7 @@ function ShiftCard({ row, onChanged }: { row: ShiftRow; onChanged: () => void })
                 ? "التسوية تنقل نقد الدرج إلى الخزنة الرئيسية، وتسجّل فرق العدّ مرة واحدة. لا يمكن التراجع عنها."
                 : "Settlement moves the drawer cash into the parent treasury and posts the counted variance once. It cannot be undone."}
             </p>
-            <div className="grid grid-cols-3 gap-2 text-xs">
+            <div className="grid grid-cols-1 min-[420px]:grid-cols-3 gap-2 text-xs">
               <div className="rounded-md border border-border p-2">
                 <div className="text-muted-foreground">{ar ? "المتوقع" : "Expected"}</div>
                 <div className="font-semibold tabular-nums">{formatMoney(expectedClosing, lang, currency)}</div>

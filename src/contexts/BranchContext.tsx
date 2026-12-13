@@ -92,7 +92,9 @@ export function BranchProvider({ children }: { children: ReactNode }) {
   const branchSelectionReadyRef = useRef(false);
   const loadedUserIdRef = useRef<string | null | undefined>(undefined);
   const subscriptionBranchRef = useRef<string | null>(null);
+  const subscriptionUserRef = useRef<string | null>(null);
   const modulesBranchRef = useRef<string | null>(null);
+  const modulesUserRef = useRef<string | null>(null);
   const applyBranchSelectionReady = (ready: boolean) => {
     branchSelectionReadyRef.current = ready;
     setBranchSelectionReady(ready);
@@ -235,42 +237,79 @@ export function BranchProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     let active = true;
+    const identity = user?.id ?? null;
     const loadSubscription = async () => {
-      if (!activeBranchSelectionReady || !activeBranchId) {
+      // Only a real identity change (logout or another user) discards the
+      // known snapshot. A readiness wobble during navigation — the route
+      // branch resolving, the branch list revalidating — must keep it, or
+      // the next pass starts from zero and the full-screen "Checking
+      // subscription…" gate flashes on every screen.
+      if (!identity || (subscriptionUserRef.current && subscriptionUserRef.current !== identity)) {
         subscriptionBranchRef.current = null;
+        subscriptionUserRef.current = null;
         setSubscription(null);
         setSubscriptionLoading(false);
         return;
       }
+      if (!activeBranchSelectionReady || !activeBranchId) {
+        // Genuinely no branch selected (not a transient navigation state):
+        // there is no subscription to keep. Platform routes and a pending
+        // route branch keep the snapshot for the silent return.
+        if (branchSelectionReady && !currentBranchId && !platformRoute && !routeBranchPending) {
+          subscriptionBranchRef.current = null;
+          subscriptionUserRef.current = null;
+          setSubscription(null);
+          setSubscriptionLoading(false);
+        }
+        return;
+      }
       // Revalidating the branch whose snapshot is already on screen must not
-      // re-enter the blocking "Checking subscription…" gate.
+      // re-enter the blocking "Checking subscription…" gate; the result
+      // swaps in silently, including an expired/stopped subscription.
       const sameBranch = subscriptionBranchRef.current === activeBranchId;
       if (!sameBranch) setSubscriptionLoading(true);
       const { data, error } = await supabase.rpc("tenant_subscription_for_branch", { _branch_id: activeBranchId });
       if (!active) return;
       if (error) {
-        if (sameBranch) return;
+        if (sameBranch) { setSubscriptionLoading(false); return; }
         subscriptionBranchRef.current = null;
+        subscriptionUserRef.current = null;
         setSubscription(null);
         setSubscriptionLoading(false);
         return;
       }
       subscriptionBranchRef.current = activeBranchId;
+      subscriptionUserRef.current = identity;
       const next = data as TenantSubscriptionSnapshot | null;
       setSubscription((prev) => (sameSubscriptionSnapshot(prev, next) ? prev : next));
       setSubscriptionLoading(false);
     };
     void loadSubscription();
     return () => { active = false; };
-  }, [activeBranchSelectionReady, activeBranchId]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeBranchSelectionReady, activeBranchId, user?.id]);
 
   useEffect(() => {
     let active = true;
+    const identity = user?.id ?? null;
     const loadModules = async () => {
-      if (!activeBranchSelectionReady || !activeBranchId) {
+      // Same rule as the subscription snapshot: only a real identity
+      // change discards the known module list; a navigation readiness
+      // wobble keeps it so the permission gate does not flash either.
+      if (!identity || (modulesUserRef.current && modulesUserRef.current !== identity)) {
         modulesBranchRef.current = null;
+        modulesUserRef.current = null;
         setEnabledModules(DEFAULT_ENABLED_MODULES);
         setModulesLoading(false);
+        return;
+      }
+      if (!activeBranchSelectionReady || !activeBranchId) {
+        if (branchSelectionReady && !currentBranchId && !platformRoute && !routeBranchPending) {
+          modulesBranchRef.current = null;
+          modulesUserRef.current = null;
+          setEnabledModules(DEFAULT_ENABLED_MODULES);
+          setModulesLoading(false);
+        }
         return;
       }
       // Only a real branch change blocks the permission gate; revalidating the
@@ -307,6 +346,7 @@ export function BranchProvider({ children }: { children: ReactNode }) {
           .filter((key) => planAllowsModule(key, planFeatures));
         const fallback = filterModulesByPlan(DEFAULT_ENABLED_MODULES, planFeatures);
         modulesBranchRef.current = activeBranchId;
+        modulesUserRef.current = identity;
         const next = configured.length > 0 ? configured : fallback;
         setEnabledModules((prev) => (sameModuleList(prev, next) ? prev : next));
       } finally {
@@ -318,7 +358,8 @@ export function BranchProvider({ children }: { children: ReactNode }) {
     };
     void loadModules();
     return () => { active = false; };
-  }, [activeBranchSelectionReady, activeBranchId, subscription]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeBranchSelectionReady, activeBranchId, subscription, user?.id]);
 
   // Refetch whenever any branches mutation happens elsewhere in the app
   // (create / update / delete) so sidebar, switcher and branch-scoped UI

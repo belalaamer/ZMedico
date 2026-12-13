@@ -1366,7 +1366,7 @@ export default function CalendarPage() {
                 <CalendarDays className="size-4" />
               </Button>
             </PopoverTrigger>
-            <PopoverContent align="end" className="w-[320px] p-0">
+            <PopoverContent align="end" className="w-[min(320px,calc(100vw-1rem))] p-0">
               {sidebarContent}
             </PopoverContent>
           </Popover>
@@ -1376,7 +1376,7 @@ export default function CalendarPage() {
             <DialogTrigger asChild>
               <Button className="gradient-primary text-primary-foreground hidden md:inline-flex" onClick={openNew}><Plus className="me-2 size-4" />{t("newAppointment")}</Button>
             </DialogTrigger>
-            <DialogContent className="max-w-lg w-[calc(100vw-2rem)] sm:w-full p-5 sm:p-6 max-h-[90vh] overflow-y-auto">
+            <DialogContent className="max-w-lg w-[calc(100vw-2rem)] sm:w-full p-5 sm:p-6 max-h-[90dvh] overflow-y-auto">
               <DialogHeader><DialogTitle>{editId ? t("edit") : t("newAppointment")}</DialogTitle></DialogHeader>
               <form onSubmit={handleSave} className="space-y-4">
                 <div className="space-y-2">
@@ -1850,7 +1850,7 @@ export default function CalendarPage() {
             </div>
           )}
 
-          <div className="overflow-auto" style={{ maxHeight: "70vh" }} ref={gridScrollRef}>
+          <div className="overflow-auto" style={{ maxHeight: "70dvh" }} ref={gridScrollRef}>
             {workStartMin == null || workEndMin == null ? (
               <div className="p-12 text-center">
                 <Clock className="size-10 mx-auto text-muted-foreground mb-3" />

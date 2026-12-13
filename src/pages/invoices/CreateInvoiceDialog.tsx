@@ -1094,7 +1094,7 @@ export function CreateInvoiceDialog({
       }
       onOpenChange(nextOpen);
     }}>
-      <DialogContent className="flex max-h-[90vh] max-w-3xl flex-col gap-0 overflow-hidden p-0">
+      <DialogContent className="flex max-h-[90dvh] max-w-3xl flex-col gap-0 overflow-hidden p-0">
         <DialogHeader className="border-b border-border px-6 py-4"><DialogTitle>{t("newInvoice")}</DialogTitle></DialogHeader>
 
         <div data-testid="invoice-dialog-body" className="min-h-0 flex-1 overflow-y-auto px-6 py-4 pe-1">

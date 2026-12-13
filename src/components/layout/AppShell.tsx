@@ -119,7 +119,7 @@ export default function AppShell() {
 
 function ContentLoading({ lang }: { lang: "ar" | "en" }) {
   return (
-    <div className="flex min-h-[40vh] items-center justify-center" role="status" aria-live="polite">
+    <div className="flex min-h-[40dvh] items-center justify-center" role="status" aria-live="polite">
       <div className="flex flex-col items-center gap-3 text-muted-foreground">
         <div className="size-8 animate-spin rounded-full border-4 border-primary/20 border-t-primary" aria-hidden="true" />
         <span className="text-sm">{lang === "ar" ? "جارٍ تحميل الصفحة…" : "Loading page…"}</span>
@@ -130,7 +130,7 @@ function ContentLoading({ lang }: { lang: "ar" | "en" }) {
 
 function SubscriptionState({ loading, lang, title, description }: { loading?: boolean; lang: "ar" | "en"; title?: string; description?: string }) {
   return (
-    <div className="flex min-h-screen items-center justify-center bg-background p-6" dir={lang === "ar" ? "rtl" : "ltr"}>
+    <div className="flex min-h-dvh items-center justify-center bg-background p-6" dir={lang === "ar" ? "rtl" : "ltr"}>
       <div className="max-w-md space-y-4 text-center">
         {loading ? <div className="mx-auto size-10 animate-spin rounded-full border-4 border-primary/20 border-t-primary" aria-hidden="true" /> : <div className="mx-auto flex size-14 items-center justify-center rounded-full bg-amber-500/10 text-amber-600"><ShieldAlert className="size-7" /></div>}
         <h1 className="text-xl font-bold">{loading ? (lang === "ar" ? "جارٍ التحقق من الاشتراك…" : "Checking subscription…") : title}</h1>

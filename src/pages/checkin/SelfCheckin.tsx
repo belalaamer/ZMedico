@@ -178,8 +178,8 @@ export default function SelfCheckin() {
   })();
 
   return (
-    <main className="min-h-screen bg-gradient-to-b from-primary/5 via-background to-background px-4 py-6 sm:py-10" dir={isArabic ? "rtl" : "ltr"}>
-      <div className="mx-auto flex min-h-[calc(100vh-3rem)] max-w-lg flex-col justify-center">
+    <main className="min-h-dvh bg-gradient-to-b from-primary/5 via-background to-background px-4 py-6 sm:py-10" dir={isArabic ? "rtl" : "ltr"}>
+      <div className="mx-auto flex min-h-[calc(100dvh-3rem)] max-w-lg flex-col justify-center">
         <header className="mb-5 flex items-center justify-between gap-3 px-1">
           <div className="flex items-center gap-2"><div className="flex size-9 items-center justify-center rounded-xl bg-primary text-primary-foreground"><ShieldCheck className="size-5" /></div><div><p className="font-semibold">{clinicName}</p><p className="text-xs text-muted-foreground">{copy.subtitle}</p></div></div>
           <Button variant="ghost" size="sm" onClick={() => setLang(isArabic ? "en" : "ar")} aria-label={isArabic ? "Switch to English" : "التبديل إلى العربية"}><Globe2 className="me-1 size-4" />{isArabic ? "EN" : "عربي"}</Button>

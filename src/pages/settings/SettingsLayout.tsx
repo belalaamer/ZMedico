@@ -61,7 +61,7 @@ export default function SettingsLayout({ children }: { children: ReactNode }) {
   );
   return (
     <div className="grid grid-cols-1 lg:grid-cols-[260px_1fr] gap-6">
-      <aside className="bg-muted/30 border-r border-border/60 lg:min-h-[calc(100vh-4rem)] p-4 rounded-lg lg:rounded-none">
+      <aside className="bg-muted/30 border-r border-border/60 lg:min-h-[calc(100dvh-4rem)] p-4 rounded-lg lg:rounded-none">
         <div className="flex items-center gap-2 px-2 py-3 mb-2">
           <Settings className="size-5 text-primary" />
           <h2 className="text-lg font-bold tracking-tight">{t("settingsHub")}</h2>

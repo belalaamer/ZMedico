@@ -346,7 +346,7 @@ export default function DailyClose() {
           )}
         </div>
         {relatedShift && (relatedShift.shift_id || relatedShift.last_closed_at) ? (
-          <div className="grid grid-cols-3 gap-2 text-xs">
+          <div className="grid grid-cols-1 min-[420px]:grid-cols-3 gap-2 text-xs">
             <div>{lang === "ar" ? "المتوقع" : "Expected"}: <span className="font-semibold tabular-nums">{formatMoney(Number(relatedShift.shift_id ? relatedShift.expected_cash : relatedShift.last_expected_closing) || 0, lang, currency)}</span></div>
             {relatedShift.shift_id ? (
               <>

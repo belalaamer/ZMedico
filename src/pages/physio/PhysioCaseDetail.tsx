@@ -621,7 +621,7 @@ function SessionDialog({ open, setOpen, caseId, nextNumber, defaultTherapistId, 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild><Button className="gradient-primary text-primary-foreground"><Plus className="me-2 size-4" />{lang === "ar" ? "تسجيل جلسة" : "Log session"}</Button></DialogTrigger>
-      <DialogContent className="max-w-3xl max-h-[85vh] overflow-y-auto">
+      <DialogContent className="max-w-3xl max-h-[85dvh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2"><ClipboardList className="size-5 text-primary" />{lang === "ar" ? "تسجيل جلسة علاج طبيعي" : "Log physio session"}</DialogTitle>
         </DialogHeader>

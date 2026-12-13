@@ -8,7 +8,7 @@ export default function PrivacyPolicy() {
   const isAr = lang === "ar";
 
   return (
-    <div dir={isAr ? "rtl" : "ltr"} className="min-h-screen bg-background text-foreground">
+    <div dir={isAr ? "rtl" : "ltr"} className="min-h-dvh bg-background text-foreground">
       <div className="mx-auto max-w-4xl px-6 py-12">
         <header className="mb-10 flex items-start justify-between gap-4 border-b pb-6">
           <div>

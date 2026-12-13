@@ -293,7 +293,7 @@ export default function Staff() {
           <Can permission="hr.create">
             <Dialog open={open} onOpenChange={(v) => { setOpen(v); if (!v) setEditingId(null); }}>
               <DialogTrigger asChild><Button className="gradient-primary text-primary-foreground w-full md:w-auto"><Plus className="me-2 size-4" />{t("addStaff")}</Button></DialogTrigger>
-              <DialogContent className="max-w-3xl max-h-[85vh] overflow-y-auto">
+              <DialogContent className="max-w-3xl max-h-[85dvh] overflow-y-auto">
                 <DialogHeader><DialogTitle>{editingId ? t("edit") : t("newStaff")}</DialogTitle></DialogHeader>
                 <Tabs defaultValue="identity" className="w-full">
                   <TabsList className="grid w-full grid-cols-2 sm:grid-cols-4 bg-muted/50 p-1 rounded-xl">
@@ -498,7 +498,7 @@ export default function Staff() {
             </div>
             <Link to={`/hr/staff/${s.id}`} className="flex items-start gap-4 min-w-0">
               <div className="size-16 shrink-0 rounded-full bg-primary/10 text-primary flex items-center justify-center overflow-hidden ring-2 ring-primary/10 ring-offset-2 ring-offset-card">
-                {s.profile_image_url ? <img src={s.profile_image_url} alt="" className="w-full h-full object-cover" /> : <User className="size-7" />}
+                {s.profile_image_url ? <img decoding="async" loading="lazy" src={s.profile_image_url} alt="" className="w-full h-full object-cover" /> : <User className="size-7" />}
               </div>
               <div className="flex-1 min-w-0 pe-16">
                 <div className="text-lg font-semibold truncate leading-tight">{profName(s.id)}</div>

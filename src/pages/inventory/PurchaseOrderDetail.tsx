@@ -252,7 +252,7 @@ export default function PurchaseOrderDetail() {
       </Card>
 
       <Dialog open={editOpen} onOpenChange={(open) => { if (!mutation.isPending()) setEditOpen(open); }}>
-        <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto">
+        <DialogContent className="max-w-3xl max-h-[90dvh] overflow-y-auto">
           <DialogHeader><DialogTitle>{lang === "ar" ? "تعديل أمر الشراء" : "Edit Purchase Order"}</DialogTitle></DialogHeader>
           <fieldset disabled={mutation.busy} className="min-w-0 space-y-4">
           <div className="grid sm:grid-cols-3 gap-3">
@@ -362,7 +362,7 @@ export default function PurchaseOrderDetail() {
       </Dialog>
 
       <Dialog open={recvOpen} onOpenChange={(open) => { if (!mutation.isPending()) setRecvOpen(open); }}>
-        <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
+        <DialogContent className="max-w-2xl max-h-[90dvh] overflow-y-auto">
           <DialogHeader><DialogTitle>{t("receiveItems")}</DialogTitle></DialogHeader>
           <fieldset disabled={mutation.busy} className="min-w-0 space-y-3">
             {items.map((it) => {

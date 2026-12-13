@@ -671,7 +671,7 @@ export default function Leads() {
       </Dialog>
 
       <Dialog open={Boolean(outcomeLead)} onOpenChange={(next) => { if (!next && !outcomeSaving) { setOutcomeLead(null); setOutcomeKind(null); setOutcomeNote(""); setLostReasonId(""); } }}>
-        <DialogContent dir={isArabic ? "rtl" : "ltr"} className="max-h-[90vh] overflow-y-auto">
+        <DialogContent dir={isArabic ? "rtl" : "ltr"} className="max-h-[90dvh] overflow-y-auto">
           <DialogHeader><DialogTitle>{isArabic ? "تسجيل نتيجة التواصل" : "Log the outcome"}</DialogTitle></DialogHeader>
           {outcomeLead ? (
             <div className="space-y-4">

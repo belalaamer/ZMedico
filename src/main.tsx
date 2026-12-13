@@ -45,3 +45,11 @@ window.addEventListener(
 );
 
 createRoot(document.getElementById("root")!).render(<App />);
+
+if (import.meta.env.PROD && "serviceWorker" in navigator) {
+  window.addEventListener("load", () => {
+    void navigator.serviceWorker.register("/sw.js", { scope: "/" }).catch(() => {
+      // Installability is progressive enhancement; the clinic app must still open.
+    });
+  });
+}

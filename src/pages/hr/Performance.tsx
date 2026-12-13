@@ -52,7 +52,7 @@ export default function Performance() {
         <h1 className="text-2xl md:text-3xl font-bold tracking-tight">{t("performanceReviews")}</h1>
         <Dialog open={open} onOpenChange={setOpen}>
           <DialogTrigger asChild><Button className="gradient-primary text-primary-foreground"><Plus className="me-2 size-4" />{t("addReview")}</Button></DialogTrigger>
-          <DialogContent className="max-w-2xl max-h-[85vh] overflow-y-auto">
+          <DialogContent className="max-w-2xl max-h-[85dvh] overflow-y-auto">
             <DialogHeader><DialogTitle>{t("addReview")}</DialogTitle></DialogHeader>
             <div className="space-y-3">
               <div className="space-y-2"><Label>{t("staff")}</Label>

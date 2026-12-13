@@ -143,7 +143,7 @@ export function Combobox({
               {hintText}
             </div>
           ) : null}
-          <CommandList className="max-h-[50vh] sm:max-h-[260px]">
+          <CommandList className="max-h-[50dvh] sm:max-h-[260px]">
             <CommandEmpty>{remote && searching && searchingText ? searchingText : emptyText}</CommandEmpty>
             <CommandGroup>
               {visible.map((o) => (

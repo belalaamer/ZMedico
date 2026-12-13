@@ -223,12 +223,11 @@ test.describe("ZMedico mobile smoke @mobile", () => {
       ).toBeVisible({ timeout: 8_000 });
       const box = await cta.boundingBox();
       expect(box, `CTA has no layout on ${route}`).not.toBeNull();
-      // Tappable minimum: 32px tall (Apple HIG suggests 44; we allow 32
-      // to avoid false positives on chip-style secondary CTAs).
+      // Primary phone CTAs use the same 44px minimum as the app shell.
       expect(
         box!.height,
         `CTA too small to tap on ${route}: h=${box!.height}`,
-      ).toBeGreaterThanOrEqual(32);
+      ).toBeGreaterThanOrEqual(44);
     });
   }
 });

@@ -171,7 +171,7 @@ export default function OnboardingWizard({ open, onOpenChange, plans, onCreated 
 
   return <>
   <Dialog open={open} onOpenChange={close}>
-    <DialogContent className="max-h-[90vh] max-w-4xl overflow-y-auto" dir={isAr ? "rtl" : "ltr"}>
+    <DialogContent className="max-h-[90dvh] max-w-4xl overflow-y-auto" dir={isAr ? "rtl" : "ltr"}>
       <DialogHeader>
         <DialogTitle className="flex items-center gap-2 text-xl"><Rocket className="size-5 text-primary" />{isAr ? "تفعيل عميل جديد" : "Onboard a new tenant"}</DialogTitle>
         <p className="text-sm text-muted-foreground">{isAr ? "عملية ذرية: سيتم إنشاء العميل والفرع الأول والوحدات معًا، أو لن يُحفظ أي جزء. يتم إنشاء حساب مدير العيادة بعد ذلك مباشرة." : "Atomic setup: tenant, first branch and modules are committed together, or nothing is saved. The clinic admin account is provisioned immediately after."}</p>

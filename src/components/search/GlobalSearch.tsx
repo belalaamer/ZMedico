@@ -222,7 +222,7 @@ export function GlobalSearch({ variant = "desktop", onClose }: Props) {
         align="start"
         sideOffset={6}
         onOpenAutoFocus={(e) => e.preventDefault()}
-        className="w-[min(560px,calc(100vw-2rem))] p-0 max-h-[70vh] overflow-y-auto"
+        className="w-[min(560px,calc(100vw-2rem))] p-0 max-h-[70dvh] overflow-y-auto"
       >
         {loading && totalHits === 0 ? (
           <div className="p-4 text-sm text-muted-foreground text-center">

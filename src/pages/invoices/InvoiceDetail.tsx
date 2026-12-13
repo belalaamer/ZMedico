@@ -441,7 +441,7 @@ export default function InvoiceDetail() {
       </Card>
 
       <Dialog open={printEditOpen} onOpenChange={setPrintEditOpen}>
-        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
+        <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-lg">
           <DialogHeader>
             <DialogTitle>{lang === "ar" ? "تعديل نسخة الطباعة" : "Edit print copy"}</DialogTitle>
           </DialogHeader>

@@ -6,7 +6,7 @@ import { useI18n } from "@/contexts/I18nContext";
 export default function TermsOfService() {
   const { lang, setLang } = useI18n();
   const isAr = lang === "ar";
-  return <div dir={isAr ? "rtl" : "ltr"} className="min-h-screen bg-background text-foreground"><div className="mx-auto max-w-4xl px-6 py-12">
+  return <div dir={isAr ? "rtl" : "ltr"} className="min-h-dvh bg-background text-foreground"><div className="mx-auto max-w-4xl px-6 py-12">
     <header className="mb-10 flex items-start justify-between gap-4 border-b pb-6"><div><div className="mb-3 flex items-center gap-2 text-primary"><FileText className="size-5"/><span className="font-semibold">ZMedico</span></div><h1 className="text-3xl font-bold">{isAr ? "شروط الاستخدام" : "Terms of Service"}</h1><p className="mt-2 text-sm text-muted-foreground">{isAr ? "آخر تحديث: سبتمبر 2026" : "Last updated: September 2026"}</p></div><Button variant="outline" size="sm" onClick={() => setLang(isAr ? "en" : "ar")}><Globe2 className="me-2 size-4"/>{isAr ? "English" : "العربية"}</Button></header>
     {isAr ? <ArabicTerms/> : <EnglishTerms/>}
     <footer className="mt-12 border-t pt-6 text-sm text-muted-foreground"><div className="flex flex-wrap gap-4"><Link className="hover:underline" to="/trust">{isAr ? "سياسة الخصوصية" : "Privacy Policy"}</Link><Link className="hover:underline" to="/trust?doc=data-deletion">{isAr ? "حذف البيانات" : "Data Deletion"}</Link><Link className="hover:underline" to="/">{isAr ? "العودة إلى ZMedico" : "Back to ZMedico"}</Link></div></footer>

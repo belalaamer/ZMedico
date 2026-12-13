@@ -123,7 +123,7 @@ describe("dialog layout", () => {
   it("keeps the header and footer fixed and scrolls only the body", () => {
     render(<CreateInvoiceDialog open onOpenChange={vi.fn()} onSaved={vi.fn()} presetPatientId="pat-1" />);
     const dialog = screen.getByRole("dialog");
-    expect(dialog.className).toContain("max-h-[90vh]");
+    expect(dialog.className).toContain("max-h-[90dvh]");
 
     const body = screen.getByTestId("invoice-dialog-body");
     expect(body.className).toContain("overflow-y-auto");

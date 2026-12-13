@@ -113,7 +113,7 @@ export default function GeneralSettings() {
           <CardContent className="space-y-8">
             <div className="flex items-center gap-5 flex-wrap p-6 rounded-xl border-2 border-dashed border-muted-foreground/30 hover:border-primary/50 transition-colors bg-muted/20">
               {form.logo_url ? (
-                <img src={form.logo_url} alt="logo" className="h-24 w-24 object-contain rounded-lg border bg-background p-2 shadow-sm" />
+                <img decoding="async" loading="lazy" src={form.logo_url} alt="logo" className="h-24 w-24 object-contain rounded-lg border bg-background p-2 shadow-sm" />
               ) : (
                 <div className="h-24 w-24 rounded-lg border border-dashed bg-background flex items-center justify-center text-muted-foreground">
                   <ImageIcon className="h-8 w-8" />

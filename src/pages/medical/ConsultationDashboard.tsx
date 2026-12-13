@@ -487,7 +487,7 @@ function VitalsSnapshot({ patientId }: { patientId: string; recordId: string }) 
     </div>
   );
   return (
-    <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
+    <div className="grid grid-cols-2 min-[420px]:grid-cols-3 sm:grid-cols-6 gap-2">
       {cell(isAr ? "ضغط" : "BP", v.blood_pressure_systolic && v.blood_pressure_diastolic ? `${v.blood_pressure_systolic}/${v.blood_pressure_diastolic}` : null)}
       {cell(isAr ? "نبض" : "HR", v.heart_rate, "bpm")}
       {cell(isAr ? "حرارة" : "Temp", v.temperature, "°C")}
@@ -600,7 +600,7 @@ function PrescriptionDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-3xl max-h-[85vh] overflow-y-auto">
+      <DialogContent className="max-w-3xl max-h-[85dvh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{T("New Prescription", "روشتة جديدة")}</DialogTitle>
         </DialogHeader>

@@ -88,9 +88,9 @@ export default function Pricing() {
     <div dir={dir} className="min-h-dvh bg-background">
       {/* Header */}
       <header className="border-b">
-        <div className="container mx-auto flex items-center justify-between py-4 px-4">
-          <Link to="/" className="text-xl font-bold text-primary">ZMedico</Link>
-          <div className="flex items-center gap-2">
+        <div className="container mx-auto flex flex-wrap items-center justify-between gap-x-3 gap-y-2 py-3 px-4 sm:py-4">
+          <Link to="/" className="inline-flex min-h-11 items-center text-xl font-bold text-primary">ZMedico</Link>
+          <div className="ms-auto flex min-w-0 items-center gap-1 sm:gap-2">
             <Button asChild variant="ghost"><Link to="/auth">{isAr ? "تسجيل الدخول" : "Sign in"}</Link></Button>
             <Button asChild><Link to="/request-trial">{isAr ? "اطلب تجربة مجانية" : "Request a free trial"}</Link></Button>
           </div>

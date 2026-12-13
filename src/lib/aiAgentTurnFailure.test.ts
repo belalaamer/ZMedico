@@ -105,14 +105,23 @@ function load(
     generate: async () => ({ text: "Thursday at 9:00 is open.", toolCalls: [] as unknown[] }),
   });
   const dispatchTool = vi.fn(async () => ({ result: { handed_off: true }, success: true }));
+  // Patient-memory recall (phase 1) is behind a default-OFF flag: the real
+  // recallMemory returns [] when the flag is off, and formatMemoryContext([])
+  // is "". Stub both imports the same way so the turn proceeds exactly as it
+  // did before the memory layer.
+  const recallMemory = vi.fn(async () => []);
+  const formatMemoryContext = (facts: unknown[]) => (facts.length === 0 ? "" : `\nPATIENT MEMORY\n${facts.length}`);
 
-  new Function("Deno", "createClient", "getAIProvider", "dispatchTool", "TOOL_DEFINITIONS", outputText)(
-    deno,
-    () => client,
-    getAIProvider,
-    dispatchTool,
-    [],
-  );
+  new Function(
+    "Deno",
+    "createClient",
+    "getAIProvider",
+    "dispatchTool",
+    "TOOL_DEFINITIONS",
+    "recallMemory",
+    "formatMemoryContext",
+    outputText,
+  )(deno, () => client, getAIProvider, dispatchTool, [], recallMemory, formatMemoryContext);
 
   if (!handler) throw new Error("the module never registered a Deno.serve handler");
   return { writes, handler };

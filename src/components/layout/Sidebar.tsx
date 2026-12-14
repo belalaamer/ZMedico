@@ -1,6 +1,6 @@
 import { NavLink, useLocation } from "react-router-dom";
 import { useEffect, useMemo, useState } from "react";
-import { LayoutDashboard, Calendar, Users, Bell, Boxes, Settings, Stethoscope, Building2, FileText, CreditCard, Receipt, Banknote, Package, FolderTree, Truck, BarChart3, ClipboardList, AlertTriangle, HeartPulse, Pill, Activity, Zap, FolderOpen, Briefcase, UserCog, Clock, CalendarDays, DollarSign, Star, Target, Ticket, ListChecks, ChevronDown, Wallet, HandCoins, ScrollText, Percent, Bot, Sun, type LucideIcon } from "lucide-react";
+import { LayoutDashboard, Calendar, Users, Bell, Boxes, Settings, Stethoscope, Building2, FileText, CreditCard, Receipt, Banknote, Package, FolderTree, Truck, BarChart3, ClipboardList, AlertTriangle, HeartPulse, Pill, Activity, Zap, FolderOpen, Briefcase, UserCog, Clock, CalendarDays, DollarSign, Star, Target, Ticket, ListChecks, ChevronDown, Wallet, HandCoins, ScrollText, Percent, Bot, Sun, Inbox, type LucideIcon } from "lucide-react";
 import { useI18n } from "@/contexts/I18nContext";
 import { supabase } from "@/integrations/supabase/client";
 import { subscribeResilient } from "@/lib/realtime";
@@ -40,6 +40,7 @@ export function SidebarContent({ onNavigate }: { onNavigate?: () => void } = {})
   // so the new "Pending Bookings" nav entry carries a live badge the same
   // way the inventory alerts one does.
   const [pendingBookingsCount, setPendingBookingsCount] = useState(0);
+  const [humanInboxCount, setHumanInboxCount] = useState(0);
   const { authz, loading: authzLoading } = useAuthorization("sidebar");
   const isSystemOwner = authz.holdsAnyRole("system_owner");
   const isWorkspaceHandoff = isSystemOwnerWorkspaceHandoff(isSystemOwner, `${pathname}${search}`, currentBranchId);
@@ -96,6 +97,33 @@ export function SidebarContent({ onNavigate }: { onNavigate?: () => void } = {})
     });
   }, [branchSelectionReady, currentBranchId]);
 
+  // Conversations waiting on a human (handoff) — the inbox badge counts
+  // what the desk still owes a reply on, same pattern as pending bookings.
+  useEffect(() => {
+    if (!branchSelectionReady || !currentBranchId) {
+      setHumanInboxCount(0);
+      return;
+    }
+    const refresh = () => {
+      supabase
+        .from("conversations")
+        .select("*", { count: "exact", head: true })
+        .eq("status", "human_active")
+        .or(`branch_id.eq.${currentBranchId},branch_id.is.null`)
+        .then(({ count }) => setHumanInboxCount(count ?? 0));
+    };
+    refresh();
+    return subscribeResilient({
+      name: `inbox-human-badge:${currentBranchId}`,
+      bind: (ch) => ch.on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "conversations" },
+        () => refresh()
+      ),
+      onReconnect: () => refresh(),
+    });
+  }, [branchSelectionReady, currentBranchId]);
+
   const dashboardItem: NavItem = isPlatformSurface
     ? { to: "/platform", icon: Building2, label: lang === "ar" ? "إدارة المنصة" : "Platform Console", end: true }
     : { to: branchAwarePath("/workspace"), icon: LayoutDashboard, label: t("dashboard"), end: true };
@@ -139,6 +167,9 @@ export function SidebarContent({ onNavigate }: { onNavigate?: () => void } = {})
     authz.can("appointments.view") && { to: "/queue", icon: ListChecks, label: t("queue") },
     authz.can("patients.view") && { to: "/patients", icon: Users, label: t("patients") },
     authz.can("leads.view") && isModuleEnabled("marketing") && { to: "/leads", icon: Target, label: lang === "ar" ? "العملاء المحتملون" : "Leads" },
+    // Staff inbox: patient conversations + nightly-review drafts. Same
+    // leads permission as its route; communication module is always on.
+    authz.can("leads.view") && isModuleEnabled("communication") && { to: "/inbox", icon: Inbox, label: lang === "ar" ? "صندوق الوارد" : "Inbox", badge: humanInboxCount },
     authz.can("medical_records.view") && isModuleEnabled("medical") && { to: "/medical/quick-consult", icon: Zap, label: t("quickConsult") },
     authz.can("invoices.view") && { to: "/invoices", icon: FileText, label: t("invoices") },
     authz.can("invoices.view") && { to: "/payments", icon: CreditCard, label: t("payments") },

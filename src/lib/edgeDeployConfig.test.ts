@@ -16,10 +16,12 @@ const CONFIG_PATH = "supabase/config.toml";
 const FUNCTIONS_DIR = "supabase/functions";
 
 // Read from Production (`GET /v1/projects/<ref>/functions`), 2026-10-30,
-// plus "memory-retain": declared in config.toml ahead of deployment (patient
-// -memory phase 1, flag OFF, not deployed yet). When it is deployed it must
-// run with verify_jwt = false (pg_cron caller, shared-secret authorisation
-// inside the function); until then Production does not run it at all.
+// plus "memory-retain" and "nightly-conversation-review": declared in
+// config.toml ahead of deployment (patient-memory phase 1 and nightly
+// review slice 2, both flag OFF, not deployed yet). When they are deployed
+// they must run with verify_jwt = false (pg_cron caller, shared-secret
+// authorisation inside the function); until then Production does not run
+// them at all.
 const PRODUCTION_VERIFY_JWT_FALSE = [
   "detect-queue-alerts",
   "enqueue-lead-followups",
@@ -27,6 +29,7 @@ const PRODUCTION_VERIFY_JWT_FALSE = [
   "enqueue-winback",
   "login-by-identifier",
   "memory-retain",
+  "nightly-conversation-review",
   "public-booking-submit",
   "public-subscription-request",
   "send-reminder",

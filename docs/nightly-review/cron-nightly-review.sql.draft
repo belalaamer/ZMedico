@@ -1,0 +1,84 @@
+-- DRAFT ONLY -- NOT APPLIED. Applying this is a production write and
+-- needs Belal's separate approval, after the migration is applied, the
+-- function is deployed, and secrets are set.
+--
+-- Nightly conversation-review scheduler, mirroring the memory-retain
+-- pattern: shared secret generated into Vault, never hardcoded or
+-- printed; the dispatcher reads it at call time and invokes the Edge
+-- Function once per night. The function itself enforces the fail-closed
+-- tenant flag, so with zero enabled tenants this schedule does nothing.
+--
+-- MANUAL STEP (cannot be done from SQL): the same value must be set as
+-- the NIGHTLY_REVIEW_CRON_SECRET Edge Function secret. Read it from
+-- Dashboard -> Vault -> nightly_review_cron_secret. Until then calls get
+-- 403 and do nothing -- harmless while the flag is off.
+--
+-- Idempotent: safe to re-run. Rollback at the bottom.
+
+-- 1) Shared secret, only if absent.
+DO $$
+DECLARE
+  v_secret text;
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM vault.secrets WHERE name = 'nightly_review_cron_secret') THEN
+    v_secret := encode(gen_random_bytes(32), 'hex');
+    PERFORM vault.create_secret(
+      v_secret,
+      'nightly_review_cron_secret',
+      'Shared bearer secret used by pg_cron to invoke the nightly-conversation-review Edge Function. Must match the NIGHTLY_REVIEW_CRON_SECRET Edge Function secret.'
+    );
+  END IF;
+END $$;
+
+-- 2) Dispatcher: one invocation per night; tenant selection, caps, and
+--    idempotency live in the function behind the fail-closed flag.
+CREATE OR REPLACE FUNCTION public.dispatch_nightly_conversation_review()
+RETURNS integer
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_secret text;
+BEGIN
+  SELECT decrypted_secret INTO v_secret
+  FROM vault.decrypted_secrets
+  WHERE name = 'nightly_review_cron_secret';
+  IF v_secret IS NULL THEN
+    RAISE WARNING 'nightly_review_cron_secret missing from Vault; skipping';
+    RETURN 0;
+  END IF;
+
+  PERFORM net.http_post(
+    url     := 'https://rqcmnfzfytyyicelvifk.supabase.co/functions/v1/nightly-conversation-review',
+    headers := jsonb_build_object(
+                 'Content-Type', 'application/json',
+                 'Authorization', 'Bearer ' || v_secret
+               ),
+    body    := jsonb_build_object('window_hours', 24),
+    timeout_milliseconds := 120000
+  );
+  RETURN 1;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.dispatch_nightly_conversation_review() FROM PUBLIC, anon, authenticated;
+
+-- 3) Schedule nightly 00:00 UTC = 02:00 Africa/Cairo (no DST in Egypt).
+--    Idempotent.
+DO $$
+BEGIN
+  PERFORM cron.unschedule('nightly-conversation-review');
+EXCEPTION WHEN OTHERS THEN NULL;
+END $$;
+
+SELECT cron.schedule(
+  'nightly-conversation-review',
+  '0 0 * * *',
+  $$SELECT public.dispatch_nightly_conversation_review()$$
+);
+
+-- ROLLBACK (run manually to stop scheduling; flag-off alone also stops
+-- all work because the function only processes review_enabled tenants):
+-- SELECT cron.unschedule('nightly-conversation-review');
+-- DROP FUNCTION IF EXISTS public.dispatch_nightly_conversation_review();

@@ -17,6 +17,7 @@ import { CreateInvoiceDialog } from "../invoices/CreateInvoiceDialog";
 import PatientMedicalTab from "./PatientMedicalTab";
 import { EditPatientDialog } from "./EditPatientDialog";
 import PatientTreatmentPlans from "./PatientTreatmentPlans";
+import PatientBodyMap from "./PatientBodyMap";
 import PatientTimeline from "./PatientTimeline";
 import PatientWalletTab from "./PatientWalletTab";
 import { Can } from "@/components/Can";
@@ -65,7 +66,7 @@ export default function PatientProfile() {
     setSearchParams(p, { replace: true });
   }, [searchParams, authz, setSearchParams]);
   const [showVoided, setShowVoided] = useState(false);
-  const [clinicalView, setClinicalView] = useState<"medical" | "plans">("medical");
+  const [clinicalView, setClinicalView] = useState<"medical" | "plans" | "bodymap">("medical");
   const [reloadKey, setReloadKey] = useState(0);
   const [physioCases, setPhysioCases] = useState<any[]>([]);
   const [physioStats, setPhysioStats] = useState<{ active: number; lastSession: string | null; lastReassessment: string | null; nextFollowup: string | null; overdueFollowup: string | null } | null>(null);
@@ -364,6 +365,15 @@ export default function PatientProfile() {
                   {lang === "ar" ? "خطط العلاج" : "Treatment Plans"}
                 </button>
               )}
+              {authz.can("treatment_plans.view") && (
+                <button
+                  type="button"
+                  onClick={() => setClinicalView("bodymap")}
+                  className={`px-3 py-1 text-sm rounded ${clinicalView === "bodymap" ? "bg-background shadow-sm" : "text-muted-foreground"}`}
+                >
+                  {lang === "ar" ? "مخطط الجسم" : "Body Map"}
+                </button>
+              )}
             </div>
             <Button asChild variant="ghost" size="sm" className="ms-auto">
               <Link to={`/patients/${patient.id}/dental`}>
@@ -373,6 +383,10 @@ export default function PatientProfile() {
           </div>
           {clinicalView === "medical" ? (
             <PatientMedicalTab patientId={patient.id} />
+          ) : clinicalView === "bodymap" ? (
+            <Can module="treatment_plans" action="view" fallback={<div className="text-center text-muted-foreground py-10">{lang === "ar" ? "لا تملك صلاحية الوصول" : "Access denied"}</div>}>
+              <PatientBodyMap patientId={patient.id} />
+            </Can>
           ) : (
             <Can module="treatment_plans" action="view" fallback={<div className="text-center text-muted-foreground py-10">{lang === "ar" ? "لا تملك صلاحية الوصول" : "Access denied"}</div>}>
               <PatientTreatmentPlans patientId={patient.id} />

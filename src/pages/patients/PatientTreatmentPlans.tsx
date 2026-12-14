@@ -25,6 +25,7 @@ import { doctorDisplayName } from "@/lib/doctorName";
 import { notConfirmedCopy, rowsWritten } from "@/lib/writeOutcome";
 import { localDateOnly } from "@/lib/localDate";
 import TreatmentPlanGoals from "./TreatmentPlanGoals";
+import TreatmentPlanHomeExercises from "./TreatmentPlanHomeExercises";
 
 type Plan = any;
 type Session = any;
@@ -482,6 +483,7 @@ export default function PatientTreatmentPlans({ patientId }: { patientId: string
                   ))}
                 </div>
                 <TreatmentPlanGoals plan={p} patientId={patientId} sessions={sessions} />
+                <TreatmentPlanHomeExercises plan={p} patientId={patientId} />
               </Card>
             );
           })}

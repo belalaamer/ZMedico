@@ -33,6 +33,7 @@ const DataDeletion = lazy(() => import("@/pages/DataDeletion"));
 const Dashboard = lazy(() => import("@/pages/dashboard/Dashboard"));
 const PatientsPage = lazy(() => import("@/pages/patients/Patients"));
 const LeadsPage = lazy(() => import("@/pages/leads/Leads"));
+const StaffInboxPage = lazy(() => import("@/pages/inbox/StaffInbox"));
 const LeadDetailPage = lazy(() => import("@/pages/leads/LeadDetail"));
 const LeadAnalyticsPage = lazy(() => import("@/pages/leads/LeadAnalytics"));
 const PatientProfile = lazy(() => import("@/pages/patients/PatientProfile"));
@@ -189,6 +190,7 @@ function AppContent() {
               <Route path="/workspace" element={<Dashboard />} />
               <Route path="/patients" element={<PermissionRoute><PatientsPage /></PermissionRoute>} />
               <Route path="/leads" element={<PermissionRoute><LeadsPage /></PermissionRoute>} />
+              <Route path="/inbox" element={<PermissionRoute><StaffInboxPage /></PermissionRoute>} />
               <Route path="/leads/:id" element={<PermissionRoute><LeadDetailPage /></PermissionRoute>} />
               <Route path="/leads/analytics" element={<PermissionRoute><LeadAnalyticsPage /></PermissionRoute>} />
               <Route path="/patients/:id" element={<PermissionRoute><PatientProfile /></PermissionRoute>} />

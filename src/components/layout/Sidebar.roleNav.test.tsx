@@ -108,6 +108,7 @@ describe("role-tuned sidebar (rendered)", () => {
     expect(dayHrefs()).toEqual([
       "/appointments/pending",
       "/calendar",
+      "/inbox",
       "/invoices",
       "/leads",
       "/patients",
@@ -132,6 +133,7 @@ describe("role-tuned sidebar (rendered)", () => {
     expect(dayHrefs()).toEqual([
       "/appointments/pending",
       "/calendar",
+      "/inbox",
       "/leads",
       "/medical/quick-consult",
       "/patients",

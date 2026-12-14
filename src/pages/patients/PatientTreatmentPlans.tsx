@@ -24,6 +24,7 @@ import { CreateInvoiceDialog } from "@/pages/invoices/CreateInvoiceDialog";
 import { doctorDisplayName } from "@/lib/doctorName";
 import { notConfirmedCopy, rowsWritten } from "@/lib/writeOutcome";
 import { localDateOnly } from "@/lib/localDate";
+import TreatmentPlanGoals from "./TreatmentPlanGoals";
 
 type Plan = any;
 type Session = any;
@@ -480,6 +481,7 @@ export default function PatientTreatmentPlans({ patientId }: { patientId: string
                     </div>
                   ))}
                 </div>
+                <TreatmentPlanGoals plan={p} patientId={patientId} sessions={sessions} />
               </Card>
             );
           })}

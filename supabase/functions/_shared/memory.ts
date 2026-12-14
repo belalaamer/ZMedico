@@ -60,7 +60,10 @@ function cloudflareConfig(): { accountId: string; token: string } | null {
   return { accountId, token };
 }
 
-async function workersAi(model: string, body: unknown): Promise<any> {
+// Exported for the nightly conversation review, which runs on the same
+// Cloudflare Workers AI free tier and must not duplicate the credential
+// handling. Callers pass a model id and body; secrets stay in Deno.env.
+export async function workersAi(model: string, body: unknown): Promise<any> {
   const cfg = cloudflareConfig();
   if (!cfg) throw new Error("cloudflare_workers_ai_not_configured");
   const res = await fetch(

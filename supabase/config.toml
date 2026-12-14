@@ -74,3 +74,12 @@ verify_jwt = false
 # verify_jwt = true, invoked by whatsapp-webhook with the service-role JWT.
 [functions.memory-retain]
 verify_jwt = false
+
+# Nightly conversation review (phase 1 slice 2, flag OFF everywhere;
+# function not deployed yet). Declared ahead of deployment per the E11
+# lesson above: nightly-conversation-review will be invoked by
+# pg_cron/pg_net with a shared cron secret (same pattern as memory-retain)
+# and authorises inside the function, so gateway JWT verification must
+# stay OFF or cron calls die with 401.
+[functions.nightly-conversation-review]
+verify_jwt = false

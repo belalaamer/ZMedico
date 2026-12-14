@@ -159,6 +159,7 @@ describe("role-tuned sidebar (P4)", () => {
       "/queue",
       "/patients",
       "/leads",
+      "/inbox",
       "/medical/quick-consult",
       "/invoices",
       "/payments",
@@ -172,6 +173,7 @@ describe("role-tuned sidebar (P4)", () => {
       "/appointments/pending",
       "/calendar",
       "/coupons",
+      "/inbox",
       "/invoices",
       "/leads",
       "/patients",
@@ -185,6 +187,7 @@ describe("role-tuned sidebar (P4)", () => {
     expect(navFor(sidebarSource, "doctor")).toEqual([
       "/appointments/pending",
       "/calendar",
+      "/inbox",
       "/leads",
       "/medical/documents",
       "/medical/prescriptions",

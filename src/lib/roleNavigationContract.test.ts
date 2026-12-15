@@ -196,6 +196,9 @@ describe("role-tuned sidebar (P4)", () => {
       "/medical/prescriptions",
       "/medical/quick-consult",
       "/medical/records",
+      // Nutrition library: clinical work for the doctor (foods/meals/days
+      // and patient plans), gated on medical_records.view like records.
+      "/nutrition",
       "/patients",
       "/physio",
       "/physio/dashboard",

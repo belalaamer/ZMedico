@@ -21,6 +21,7 @@ import PatientBodyMap from "./PatientBodyMap";
 import PatientTimeline from "./PatientTimeline";
 import PatientWalletTab from "./PatientWalletTab";
 import PatientSessionPackages from "./PatientSessionPackages";
+import PatientNutrition from "./PatientNutrition";
 import { Can } from "@/components/Can";
 import PatientSummaryStrip from "./PatientSummaryStrip";
 import PatientFinancialCard from "./PatientFinancialCard";
@@ -288,6 +289,9 @@ export default function PatientProfile() {
           <Can module="medical_records" action="view">
             <TabsTrigger value="physio">{lang === "ar" ? "العلاج الطبيعي" : "Physiotherapy"}</TabsTrigger>
           </Can>
+          <Can module="medical_records" action="view">
+            <TabsTrigger value="nutrition">{lang === "ar" ? "التغذية" : "Nutrition"}</TabsTrigger>
+          </Can>
           {authz.can("invoices.view") && (
             <TabsTrigger value="financial">{lang === "ar" ? "المالي" : "Financial"}</TabsTrigger>
           )}
@@ -489,6 +493,12 @@ export default function PatientProfile() {
                 )}
               </Card>
             </div>
+          </Can>
+        </TabsContent>
+
+        <TabsContent value="nutrition" className="mt-4">
+          <Can module="medical_records" action="view" fallback={<div className="text-center text-muted-foreground py-10">{lang === "ar" ? "لا تملك صلاحية الوصول" : "Access denied"}</div>}>
+            <PatientNutrition patientId={patient.id} patientName={name} />
           </Can>
         </TabsContent>
 

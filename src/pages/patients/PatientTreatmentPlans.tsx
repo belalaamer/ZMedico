@@ -26,6 +26,7 @@ import { notConfirmedCopy, rowsWritten } from "@/lib/writeOutcome";
 import { localDateOnly } from "@/lib/localDate";
 import TreatmentPlanGoals from "./TreatmentPlanGoals";
 import TreatmentPlanHomeExercises from "./TreatmentPlanHomeExercises";
+import TreatmentPlanTemplates from "./TreatmentPlanTemplates";
 
 type Plan = any;
 type Session = any;
@@ -47,6 +48,8 @@ export default function PatientTreatmentPlans({ patientId }: { patientId: string
   const [cancelPlanTarget, setCancelPlanTarget] = useState<Plan | null>(null);
   const [deletePlanTarget, setDeletePlanTarget] = useState<Plan | null>(null);
   const [invoiceOpen, setInvoiceOpen] = useState(false);
+  // Bumped after a template apply so goals/exercises sections reload.
+  const [planDataVersion, setPlanDataVersion] = useState(0);
 
   const load = async () => {
     const { data } = await (supabase as any)
@@ -482,8 +485,13 @@ export default function PatientTreatmentPlans({ patientId }: { patientId: string
                     </div>
                   ))}
                 </div>
-                <TreatmentPlanGoals plan={p} patientId={patientId} sessions={sessions} />
-                <TreatmentPlanHomeExercises plan={p} patientId={patientId} />
+                <TreatmentPlanTemplates
+                  plan={p}
+                  patientId={patientId}
+                  onApplied={() => setPlanDataVersion((v) => v + 1)}
+                />
+                <TreatmentPlanGoals key={`goals-${p.id}-${planDataVersion}`} plan={p} patientId={patientId} sessions={sessions} />
+                <TreatmentPlanHomeExercises key={`exercises-${p.id}-${planDataVersion}`} plan={p} patientId={patientId} />
               </Card>
             );
           })}

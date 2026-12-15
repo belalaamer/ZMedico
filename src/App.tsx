@@ -47,6 +47,7 @@ const Invoices = lazy(() => import("@/pages/invoices/Invoices"));
 const InvoiceDetail = lazy(() => import("@/pages/invoices/InvoiceDetail"));
 const OutstandingDebts = lazy(() => import("@/pages/invoices/OutstandingDebts"));
 const Payments = lazy(() => import("@/pages/payments/Payments"));
+const SessionPackagesPage = lazy(() => import("@/pages/sessionPackages/SessionPackagesPage"));
 const Treasury = lazy(() => import("@/pages/treasury/Treasury"));
 const TreasuryDailyClose = lazy(() => import("@/pages/treasury/DailyClose"));
 const TreasuryShift = lazy(() => import("@/pages/treasury/Shift"));
@@ -204,6 +205,7 @@ function AppContent() {
               <Route path="/invoices/outstanding" element={<PermissionRoute><OutstandingDebts /></PermissionRoute>} />
               <Route path="/invoices/:id" element={<PermissionRoute><InvoiceDetail /></PermissionRoute>} />
               <Route path="/payments" element={<PermissionRoute><Payments /></PermissionRoute>} />
+              <Route path="/session-packages" element={<PermissionRoute><SessionPackagesPage /></PermissionRoute>} />
               <Route path="/treasury" element={<PermissionRoute><Treasury /></PermissionRoute>} />
               <Route path="/treasury/shift" element={<PermissionRoute permission="treasury.shift.use"><TreasuryShift /></PermissionRoute>} />
               <Route path="/treasury/daily-close" element={<PermissionRoute><TreasuryDailyClose /></PermissionRoute>} />

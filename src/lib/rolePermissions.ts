@@ -141,7 +141,7 @@ export function moduleForPath(path: string): string | null {
   if (path.startsWith("/appointments")) return "appointments";
   if (path.startsWith("/physio")) return "medical_records";
   if (path.startsWith("/patients")) return "patients";
-  if (path.startsWith("/invoices") || path.startsWith("/payments")) return "invoices";
+  if (path.startsWith("/invoices") || path.startsWith("/payments") || path.startsWith("/session-packages")) return "invoices";
   if (path.startsWith("/treasury") || path.startsWith("/expenses")) return "treasury";
   if (path.startsWith("/coupons")) return "coupons";
   if (path.startsWith("/inventory")) return "inventory";

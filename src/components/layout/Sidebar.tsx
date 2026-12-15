@@ -212,6 +212,7 @@ export function SidebarContent({ onNavigate }: { onNavigate?: () => void } = {})
         authz.can("treasury.view") && { to: "/treasury", icon: Banknote, label: t("treasury") },
         authz.can("treasury.view") && { to: "/expenses", icon: Receipt, label: t("expenses") },
         authz.can("coupons.view") && { to: "/coupons", icon: Ticket, label: lang === "ar" ? "الكوبونات" : "Coupons" },
+        authz.can("invoices.view") && { to: "/session-packages", icon: Package, label: lang === "ar" ? "باقات الجلسات" : "Session Packages" },
       ].filter(Boolean) as NavItem[],
     },
     {

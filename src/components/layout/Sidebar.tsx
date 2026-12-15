@@ -191,6 +191,7 @@ export function SidebarContent({ onNavigate }: { onNavigate?: () => void } = {})
         authz.can("medical_records.view") && isModuleEnabled("medical") && { to: "/medical/prescriptions", icon: Pill, label: t("prescriptions") },
         authz.can("medical_records.view") && isModuleEnabled("medical") && { to: "/medical/documents", icon: FolderOpen, label: t("documentsCenter") },
         authz.can("medical_records.view") && isModuleEnabled("medical") && { to: "/nutrition", icon: Apple, label: lang === "ar" ? "مكتبة التغذية" : "Nutrition Library" },
+        authz.can("medical_records.view") && isModuleEnabled("medical") && { to: "/report-designer", icon: FileText, label: lang === "ar" ? "مصمم التقارير والترويسة" : "Report Designer" },
         authz.can("appointments.view") && { to: "/reminders", icon: Bell, label: t("notifications") },
       ].filter(Boolean) as NavItem[],
     },

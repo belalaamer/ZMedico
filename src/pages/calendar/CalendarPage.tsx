@@ -39,6 +39,15 @@ import { PATIENT_PICKER_LIMIT, patientPickerCopy, pickedPatientLabel } from "@/l
 import { notConfirmedCopy, rowsWritten } from "@/lib/writeOutcome";
 import { deskFailure } from "@/lib/deskFailure";
 import { localDateTimeInput } from "@/lib/localDate";
+import {
+  conflictReasonLabel,
+  isMissingGroupedBookingError,
+  type ConflictReason,
+} from "@/lib/groupedBooking";
+import {
+  GroupedSeriesPanel,
+  GroupedWeeklyBookingSection,
+} from "./GroupedWeeklyBooking";
 
 function statusLabel(s: Appt["status"], t: (k: any) => string) {
   const map: Record<Appt["status"], string> = {
@@ -68,6 +77,8 @@ type Appt = {
   room: string | null;
   resource_id: string | null;
   notes: string | null;
+  booking_group_id?: string | null;
+  booking_group_sequence?: number | null;
   services?: { name_en: string | null; name_ar: string | null } | null;
   patients?: { first_name_en: string; last_name_en: string | null; first_name_ar: string | null; last_name_ar: string | null; patient_code: number; phone?: string | null };
 };
@@ -191,6 +202,7 @@ export default function CalendarPage() {
   // The booking dialog shows the four fields a booking actually needs; service, room,
   // notes and status live behind "More details" so Save stays on screen.
   const [showDetails, setShowDetails] = useState(false);
+  const [groupedEnabled, setGroupedEnabled] = useState(false);
   const [editId, setEditId] = useState<string | null>(null);
   const [form, setForm] = useState({
     patient_id: "", doctor_id: "", scheduled_at: "", duration_minutes: 30, service_id: "", procedure: "", room: "", resource_id: "", notes: "",
@@ -571,6 +583,7 @@ export default function CalendarPage() {
   const openNew = () => {
     setEditId(null);
     setShowDetails(false);
+    setGroupedEnabled(false);
     // UX fix: this entry point (the toolbar "New Appointment" button and the
     // mobile FAB) previously left scheduled_at completely empty -- unlike
     // openNewAt() below (triggered by clicking a grid slot), which always
@@ -594,6 +607,7 @@ export default function CalendarPage() {
   const openNewAt = (slot: Date) => {
     setEditId(null);
     setShowDetails(false);
+    setGroupedEnabled(false);
     const local = localDateTimeInput(slot);
     const linked = deepLinkPatientId(deepLink);
     setPatientEcho(linked && deepLink?.name ? { id: linked, label: deepLink.name } : null);
@@ -603,6 +617,7 @@ export default function CalendarPage() {
   const openEdit = (a: Appt) => {
     setEditId(a.id);
     setShowDetails(true);
+    setGroupedEnabled(false);
     const dt = new Date(a.scheduled_at);
     const local = localDateTimeInput(dt);
     setPatientEcho(a.patient_id && a.patients ? { id: a.patient_id, label: patientDisplayName(a.patients, lang) } : null);
@@ -814,6 +829,12 @@ export default function CalendarPage() {
       toast.error(lang === "ar" ? `من فضلك اختر ${missing}` : `Please select ${missing}`);
       return;
     }
+    if (!editId && groupedEnabled) {
+      toast.error(lang === "ar"
+        ? "استخدم زر حفظ السلسلة بعد المعاينة، أو أوقف التكرار الأسبوعي للحجز الفردي."
+        : "Use Save series after preview, or turn weekly repeat off for a single booking.");
+      return;
+    }
     if (savingRef.current) return;
     savingRef.current = true;
     setSaving(true);
@@ -829,6 +850,47 @@ export default function CalendarPage() {
       room: form.resource_id ? (resources.find((resource) => resource.id === form.resource_id)?.name_en || form.room || null) : (form.room || null),
       notes: form.notes || null,
     };
+    // Moving one occurrence of a weekly series re-checks the same conflict
+    // rules as the series preview and blocks the save on any reason; the
+    // rest of the series is never touched by this edit.
+    if (
+      editId &&
+      editingAppointment?.booking_group_id &&
+      payload.scheduled_at !== editingAppointment.scheduled_at &&
+      currentBranchId
+    ) {
+      const { data: checkRows, error: checkError } = await (supabase as any).rpc(
+        "preview_grouped_weekly_booking",
+        {
+          p_branch_id: currentBranchId,
+          p_patient_id: form.patient_id,
+          p_doctor_id: form.doctor_id || null,
+          p_service_id: form.service_id || null,
+          p_resource_id: form.resource_id || null,
+          p_room: payload.room,
+          p_duration_minutes: payload.duration_minutes,
+          p_occurrences: [payload.scheduled_at],
+          p_exclude_appointment_id: editId,
+        },
+      );
+      if (checkError) {
+        toast.error(isMissingGroupedBookingError(checkError)
+          ? (lang === "ar"
+            ? "فحص تعارض السلسلة لسه ما اتفعّلش على السيستم، فلم يُحفظ تغيير الوقت."
+            : "Series conflict checking is not set up yet, so the time change was not saved.")
+          : (lang === "ar"
+            ? "تعذر فحص تعارض الوقت الجديد، فلم يُحفظ التغيير."
+            : "Could not check the new time for conflicts, so nothing was saved."));
+        return;
+      }
+      const reasons = ((checkRows?.[0]?.conflict_reasons ?? []) as ConflictReason[]);
+      if (reasons.length) {
+        toast.error(lang === "ar"
+          ? `الوقت الجديد متعارض: ${reasons.map((r) => conflictReasonLabel(r, "ar")).join("، ")}. لم يُحفظ التغيير.`
+          : `The new time conflicts: ${reasons.map((r) => conflictReasonLabel(r, "en")).join(", ")}. Nothing was saved.`);
+        return;
+      }
+    }
     if (editId && editingAppointment && form.status !== editingAppointment.status) {
       // The row quick-actions and this dialog were two separate implementations
       // of the same transition. Only the quick-actions kept the queue stamps,
@@ -1508,6 +1570,49 @@ export default function CalendarPage() {
                     ) : null}
                   </div>
                 </div>
+                {!editId ? (
+                  <Can permission="appointments.create">
+                    <GroupedWeeklyBookingSection
+                      lang={lang}
+                      enabled={groupedEnabled}
+                      onEnabledChange={setGroupedEnabled}
+                      context={{
+                        branchId: currentBranchId,
+                        tenantId: subscription?.tenant_id ?? null,
+                        patientId: form.patient_id,
+                        doctorId: form.doctor_id,
+                        doctorLabel: (() => {
+                          const doctor = bookingDoctors.find((d) => d.id === form.doctor_id);
+                          return doctor ? doctorDisplayName(doctor, lang) : null;
+                        })(),
+                        serviceId: form.service_id,
+                        serviceLabel: (() => {
+                          const service = services.find((s) => s.id === form.service_id);
+                          return service
+                            ? (lang === "ar" ? service.name_ar : service.name_en)
+                            : null;
+                        })(),
+                        procedure: form.procedure,
+                        resourceId: form.resource_id,
+                        room: form.resource_id
+                          ? (resources.find((resource) => resource.id === form.resource_id)?.name_en || form.room)
+                          : form.room,
+                        durationMinutes: Number(form.duration_minutes) || 30,
+                        notes: form.notes,
+                        scheduledAt: form.scheduled_at,
+                      }}
+                      onSaved={() => {
+                        setOpen(false);
+                        setEditId(null);
+                        setGroupedEnabled(false);
+                        clearPatientDeepLink();
+                        setPatientEcho(null);
+                        setForm({ patient_id: "", doctor_id: "", scheduled_at: "", duration_minutes: 30, service_id: "", procedure: "", room: "", resource_id: "", notes: "", status: "scheduled" });
+                        load();
+                      }}
+                    />
+                  </Can>
+                ) : null}
                 <Button type="button" variant="ghost" size="sm" className="h-7 px-2 text-xs text-muted-foreground" onClick={() => setShowDetails((value) => !value)}>
                   {showDetails ? <ChevronUp className="me-1 size-3.5" /> : <ChevronDown className="me-1 size-3.5" />}
                   {showDetails ? (lang === "ar" ? "تفاصيل أقل" : "Fewer details") : (lang === "ar" ? "المزيد من التفاصيل" : "More details")}
@@ -1604,6 +1709,18 @@ export default function CalendarPage() {
                     )}
                   </div>
                 ) : null}
+                {editId && editingAppointment?.booking_group_id ? (
+                  <Can permission="appointments.edit">
+                    <GroupedSeriesPanel
+                      lang={lang}
+                      branchId={currentBranchId}
+                      tenantId={subscription?.tenant_id ?? null}
+                      groupId={editingAppointment.booking_group_id}
+                      appointmentId={editId}
+                      onChanged={() => { void load(); }}
+                    />
+                  </Can>
+                ) : null}
                 {editingAppointment?.booking_request_status === "pending" ? (
                   <div className="rounded-lg border border-amber-500/30 bg-amber-500/5 p-3 space-y-3">
                     <div>
@@ -1624,7 +1741,7 @@ export default function CalendarPage() {
                 ) : null}
                 <DialogFooter>
                   <Button type="button" variant="ghost" onClick={() => setOpen(false)} disabled={saving}>{t("cancel")}</Button>
-                  <Button type="submit" className="gradient-primary text-primary-foreground" disabled={saving}>{t("save")}</Button>
+                  <Button type="submit" className="gradient-primary text-primary-foreground" disabled={saving || (!editId && groupedEnabled)}>{t("save")}</Button>
                 </DialogFooter>
               </form>
             </DialogContent>

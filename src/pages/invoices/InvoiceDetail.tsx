@@ -29,6 +29,7 @@ import { reportClientError } from "@/lib/observability/reportError";
 import { patientDisplayDirection, patientDisplayName } from "@/lib/patientName";
 import { enumCopy, PAYMENT_METHOD_KEY } from "@/lib/enumKeys";
 import { notConfirmedCopy, rowsWritten } from "@/lib/writeOutcome";
+import { resolveLetterhead } from "@/lib/reportDesigner";
 
 type Inv = any;
 
@@ -161,7 +162,29 @@ export default function InvoiceDetail() {
         branch = data;
       }
 
-      const logoUrl = await loadClinicLogo();
+      let logoUrl = await loadClinicLogo();
+      // Branch letterhead (report-designer phase) reflects on the invoice
+      // print when configured; absent/inactive or table not applied yet,
+      // the invoice prints exactly as before. Best-effort only.
+      if (inv.branch_id) {
+        try {
+          const { data: lh, error: lhError } = await (supabase as any)
+            .from("branch_letterheads").select("*").eq("branch_id", inv.branch_id).maybeSingle();
+          if (!lhError && lh && lh.is_active !== false) {
+            const resolved = resolveLetterhead({ letterhead: lh, branch, lang });
+            branch = {
+              ...(branch ?? {}),
+              name_ar: lh.display_name_ar || branch?.name_ar,
+              name_en: lh.display_name_en || branch?.name_en,
+              address: resolved.address || branch?.address,
+              phone: resolved.phone || branch?.phone,
+            };
+            if (resolved.logoUrl) logoUrl = resolved.logoUrl;
+          }
+        } catch {
+          // Keep the previous invoice print untouched.
+        }
+      }
       const printed = applyInvoicePrintOverrides(inv, pays, overrides ?? {});
       await generateInvoicePdf({
         invoice: printed.invoice,

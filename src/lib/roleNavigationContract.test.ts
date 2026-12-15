@@ -206,6 +206,9 @@ describe("role-tuned sidebar (P4)", () => {
       "/physio/reports",
       "/queue",
       "/reminders",
+      // Report designer: letterhead/templates/loyalty rules, clinical
+      // work gated on medical_records.view like the nutrition library.
+      "/report-designer",
       "/reports/commissions",
       "/reports/doctor-performance",
       "/reports/medical",

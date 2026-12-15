@@ -46,6 +46,12 @@ import {
   type NutritionPlanMeal,
   type PlanItemSnapshot,
 } from "@/lib/nutrition";
+import {
+  letterheadFooterHtml,
+  letterheadHeaderHtml,
+  resolveLetterhead,
+  type ResolvedLetterhead,
+} from "@/lib/reportDesigner";
 
 // Nutrition in the patient file: needs calculator (suggestion only — the
 // doctor confirms the goal himself, saving is impossible without it),
@@ -102,6 +108,10 @@ export default function PatientNutrition({ patientId, patientName }: { patientId
   const [freeMeal, setFreeMeal] = useState({ name: "", slot: "lunch" as MealType, kcal: "", protein: "" });
 
   const [measureForm, setMeasureForm] = useState({ measured_on: localDateOnly(), weight_kg: "", waist_cm: "", chest_cm: "", hips_cm: "", arm_cm: "", thigh_cm: "", body_fat_pct: "" });
+  // Branch letterhead for the print, resolved with a safe fallback chain
+  // (letterhead → clinic_profile → branch). A missing letterhead table
+  // simply leaves the print exactly as it was before this phase.
+  const [printLetterhead, setPrintLetterhead] = useState<ResolvedLetterhead | null>(null);
 
   const load = useCallback(async () => {
     if (!currentBranchId) { setLoading(false); return; }
@@ -123,6 +133,21 @@ export default function PatientNutrition({ patientId, patientName }: { patientId
     }
     setNotSetUp(false);
     setHistory((hist.data as MedicalHistoryLite) ?? null);
+    // Letterhead is best-effort: any failure keeps the previous print.
+    try {
+      const [lh, cp, br] = await Promise.all([
+        (supabase as any).from("branch_letterheads").select("*").eq("branch_id", currentBranchId).maybeSingle(),
+        supabase.from("clinic_profile").select("clinic_name_ar,clinic_name_en,logo_url,address_ar,address_en,phone,social_whatsapp,email,tagline_ar,tagline_en").eq("branch_id", currentBranchId).maybeSingle(),
+        supabase.from("branches").select("name_ar,name_en,address,phone,email").eq("id", currentBranchId).maybeSingle(),
+      ]);
+      setPrintLetterhead(resolveLetterhead({
+        letterhead: lh.error ? null : lh.data ?? null,
+        clinicProfile: cp.data ?? null,
+        branch: br.data ?? null,
+      }));
+    } catch {
+      setPrintLetterhead(null);
+    }
     const scope = { tenantId, branchId: currentBranchId };
     setFoods(scopeNutritionRows(f.data ?? [], scope));
     setMeals(scopeNutritionRows(m.data ?? [], scope));
@@ -281,9 +306,9 @@ export default function PatientNutrition({ patientId, patientName }: { patientId
     if (!win) { toast.error(ar ? "المتصفح منع نافذة الطباعة" : "Popup blocked"); return; }
     win.document.write(`<!doctype html><html dir="rtl" lang="ar"><head><meta charset="utf-8"><title>خطة تغذية</title>
       <style>body{font-family:system-ui,sans-serif;padding:24px;color:#111}h1{font-size:20px}h3{margin:18px 0 6px;border-bottom:2px solid #333;padding-bottom:4px}h4{margin:10px 0 4px}ul{margin:4px 0;padding-inline-start:20px}.alt{color:#555;font-size:13px}.meta{color:#444}</style></head>
-      <body><h1>خطة تغذية أسبوعية${plan.title ? ` — ${escapeHtml(plan.title)}` : ""}</h1>
+      <body>${printLetterhead ? letterheadHeaderHtml(printLetterhead) : ""}<h1>خطة تغذية أسبوعية${plan.title ? ` — ${escapeHtml(plan.title)}` : ""}</h1>
       <p class="meta">${patientName ? `المريض: ${escapeHtml(patientName)} · ` : ""}بداية الخطة: ${escapeHtml(plan.starts_on)}${plan.show_calories ? ` · الهدف اليومي: ${plan.goal_kcal} سعرة · بروتين ${plan.goal_protein_g}جم` : ""}</p>
-      ${dayHtml}<section><h3>قائمة التسوق</h3><ul>${shopping}</ul></section></body></html>`);
+      ${dayHtml}<section><h3>قائمة التسوق</h3><ul>${shopping}</ul></section>${printLetterhead ? letterheadFooterHtml(printLetterhead) : ""}</body></html>`);
     win.document.close();
     win.focus();
     win.print();

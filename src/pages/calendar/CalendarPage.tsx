@@ -48,6 +48,10 @@ import {
   GroupedSeriesPanel,
   GroupedWeeklyBookingSection,
 } from "./GroupedWeeklyBooking";
+import {
+  AppointmentSessionPackagePanel,
+  AppointmentSessionPackagePicker,
+} from "./AppointmentSessionPackage";
 
 function statusLabel(s: Appt["status"], t: (k: any) => string) {
   const map: Record<Appt["status"], string> = {
@@ -78,6 +82,7 @@ type Appt = {
   resource_id: string | null;
   notes: string | null;
   booking_group_id?: string | null;
+  session_package_id?: string | null;
   booking_group_sequence?: number | null;
   services?: { name_en: string | null; name_ar: string | null } | null;
   patients?: { first_name_en: string; last_name_en: string | null; first_name_ar: string | null; last_name_ar: string | null; patient_code: number; phone?: string | null };
@@ -205,9 +210,13 @@ export default function CalendarPage() {
   const [groupedEnabled, setGroupedEnabled] = useState(false);
   const [editId, setEditId] = useState<string | null>(null);
   const [form, setForm] = useState({
-    patient_id: "", doctor_id: "", scheduled_at: "", duration_minutes: 30, service_id: "", procedure: "", room: "", resource_id: "", notes: "",
+    patient_id: "", doctor_id: "", scheduled_at: "", duration_minutes: 30, service_id: "", procedure: "", room: "", resource_id: "", notes: "", session_package_id: "",
     status: "scheduled" as Appt["status"],
   });
+  // Only include session_package_id in the booking payload once the picker
+  // proved the packages tables exist; before the migration is applied the
+  // column does not exist and sending it would break ordinary booking.
+  const [sessionPackagesAvailable, setSessionPackagesAvailable] = useState(false);
   const [patientCtx, setPatientCtx] = useState<{ wallet: number; outstanding: number; lastVisit: string | null } | null>(null);
   const [patientCtxLoading, setPatientCtxLoading] = useState(false);
   // Register the caller without leaving the calendar, then book them in the same dialog.
@@ -601,7 +610,7 @@ export default function CalendarPage() {
     // being discarded, and an unverified id is never prefilled.
     const linked = deepLinkPatientId(deepLink);
     setPatientEcho(linked && deepLink?.name ? { id: linked, label: deepLink.name } : null);
-    setForm({ patient_id: linked, doctor_id: "", scheduled_at: local, duration_minutes: 30, service_id: "", procedure: "", room: "", resource_id: "", notes: "", status: "scheduled" });
+    setForm({ patient_id: linked, doctor_id: "", scheduled_at: local, duration_minutes: 30, service_id: "", procedure: "", room: "", resource_id: "", notes: "", session_package_id: "", status: "scheduled" });
     setOpen(true);
   };
   const openNewAt = (slot: Date) => {
@@ -611,7 +620,7 @@ export default function CalendarPage() {
     const local = localDateTimeInput(slot);
     const linked = deepLinkPatientId(deepLink);
     setPatientEcho(linked && deepLink?.name ? { id: linked, label: deepLink.name } : null);
-    setForm({ patient_id: linked, doctor_id: "", scheduled_at: local, duration_minutes: 30, service_id: "", procedure: "", room: "", resource_id: "", notes: "", status: "scheduled" });
+    setForm({ patient_id: linked, doctor_id: "", scheduled_at: local, duration_minutes: 30, service_id: "", procedure: "", room: "", resource_id: "", notes: "", session_package_id: "", status: "scheduled" });
     setOpen(true);
   };
   const openEdit = (a: Appt) => {
@@ -631,6 +640,7 @@ export default function CalendarPage() {
       room: a.room ?? "",
       resource_id: a.resource_id ?? resources.find((resource) => resource.name_en === a.room)?.id ?? "",
       notes: a.notes ?? "",
+      session_package_id: a.session_package_id ?? "",
       status: a.status,
     });
     setOpen(true);
@@ -850,6 +860,9 @@ export default function CalendarPage() {
       room: form.resource_id ? (resources.find((resource) => resource.id === form.resource_id)?.name_en || form.room || null) : (form.room || null),
       notes: form.notes || null,
     };
+    if (sessionPackagesAvailable || form.session_package_id) {
+      payload.session_package_id = form.session_package_id || null;
+    }
     // Moving one occurrence of a weekly series re-checks the same conflict
     // rules as the series preview and blocks the save on any reason; the
     // rest of the series is never touched by this edit.
@@ -921,7 +934,7 @@ export default function CalendarPage() {
     // patient who was just saved.
     clearPatientDeepLink();
     setPatientEcho(null);
-    setForm({ patient_id: "", doctor_id: "", scheduled_at: "", duration_minutes: 30, service_id: "", procedure: "", room: "", resource_id: "", notes: "", status: "scheduled" });
+    setForm({ patient_id: "", doctor_id: "", scheduled_at: "", duration_minutes: 30, service_id: "", procedure: "", room: "", resource_id: "", notes: "", session_package_id: "", status: "scheduled" });
     load();
     } finally {
       savingRef.current = false;
@@ -1462,7 +1475,7 @@ export default function CalendarPage() {
                     onChange={(next) => {
                       const picked = patients.find((p) => p.id === next);
                       setPatientEcho(picked ? { id: picked.id, label: picked.label } : null);
-                      setForm((current) => ({ ...current, patient_id: next }));
+                      setForm((current) => ({ ...current, patient_id: next, session_package_id: current.patient_id === next ? current.session_package_id : "" }));
                     }}
                     placeholder={lang === "ar" ? "ابحث عن مريض..." : "Search patient..."}
                     searchPlaceholder={pickerCopy.searchPlaceholder}
@@ -1570,6 +1583,15 @@ export default function CalendarPage() {
                     ) : null}
                   </div>
                 </div>
+                <AppointmentSessionPackagePicker
+                  lang={lang}
+                  branchId={currentBranchId}
+                  tenantId={subscription?.tenant_id ?? null}
+                  patientId={form.patient_id}
+                  value={form.session_package_id}
+                  onChange={(packageId) => setForm((current) => ({ ...current, session_package_id: packageId }))}
+                  onAvailability={setSessionPackagesAvailable}
+                />
                 {!editId ? (
                   <Can permission="appointments.create">
                     <GroupedWeeklyBookingSection
@@ -1600,6 +1622,7 @@ export default function CalendarPage() {
                         durationMinutes: Number(form.duration_minutes) || 30,
                         notes: form.notes,
                         scheduledAt: form.scheduled_at,
+                        sessionPackageId: form.session_package_id,
                       }}
                       onSaved={() => {
                         setOpen(false);
@@ -1607,7 +1630,7 @@ export default function CalendarPage() {
                         setGroupedEnabled(false);
                         clearPatientDeepLink();
                         setPatientEcho(null);
-                        setForm({ patient_id: "", doctor_id: "", scheduled_at: "", duration_minutes: 30, service_id: "", procedure: "", room: "", resource_id: "", notes: "", status: "scheduled" });
+                        setForm({ patient_id: "", doctor_id: "", scheduled_at: "", duration_minutes: 30, service_id: "", procedure: "", room: "", resource_id: "", notes: "", session_package_id: "", status: "scheduled" });
                         load();
                       }}
                     />
@@ -1700,7 +1723,16 @@ export default function CalendarPage() {
                             <SelectItem value="departed">{t("statusDeparted")}</SelectItem>
                           </SelectContent>
                         </Select>
-                        {editingAppointment?.booking_request_status === "pending" ? (
+                        {editId && editingAppointment ? (
+                  <AppointmentSessionPackagePanel
+                    lang={lang}
+                    appointmentId={editId}
+                    status={editingAppointment.status}
+                    sessionPackageId={editingAppointment.session_package_id ?? form.session_package_id ?? null}
+                    onChanged={() => { void load(); }}
+                  />
+                ) : null}
+                {editingAppointment?.booking_request_status === "pending" ? (
                           <p className="text-xs text-amber-600">
                             {lang === "ar" ? "استخدم زر التأكيد أو الرفض لمعالجة طلب الحجز. لا يمكن تغيير الحالة يدويًا قبل المعالجة." : "Use Confirm or Reject to process this booking request. Manual status changes are disabled until it is processed."}
                           </p>

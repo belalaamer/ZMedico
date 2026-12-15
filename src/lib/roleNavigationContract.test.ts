@@ -180,6 +180,9 @@ describe("role-tuned sidebar (P4)", () => {
       "/payments",
       "/queue",
       "/reminders",
+      // Session packages: the desk sells packages and watches expiry
+      // alerts, so the screen is part of the desk's money work.
+      "/session-packages",
     ]);
   });
 

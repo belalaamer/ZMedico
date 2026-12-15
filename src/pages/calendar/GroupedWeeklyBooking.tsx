@@ -58,6 +58,8 @@ export type GroupedBookingContext = {
   notes: string;
   /** datetime-local value from the booking form, read as Cairo wall clock. */
   scheduledAt: string;
+  /** Sold session package to link every occurrence to, if chosen. */
+  sessionPackageId?: string;
 };
 
 const WEEKDAYS_AR = ["الأحد", "الاثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت"];
@@ -398,6 +400,35 @@ export function GroupedWeeklyBookingSection({
         return;
       }
       const count = Number((data as any)?.count ?? included.length);
+      // Link the whole series to the chosen session package so each
+      // completed occurrence consumes automatically. The appointments are
+      // already saved at this point, so a link failure is said out loud
+      // instead of hiding behind the success toast.
+      if (context.sessionPackageId) {
+        const appointmentIds = ((data as any)?.appointment_ids ?? []) as string[];
+        const { error: linkError } = appointmentIds.length
+          ? await (supabase as any).rpc("link_appointments_to_session_package", {
+              p_patient_package_id: context.sessionPackageId,
+              p_appointment_ids: appointmentIds,
+            })
+          : { error: new Error("missing appointment ids") };
+        if (linkError) {
+          toast.error(
+            ar
+              ? `اتحجزت السلسلة (${count} موعد) لكن تعذر ربطها بالباقة. اربط كل موعد بالباقة من تعديله قبل التنفيذ.`
+              : `The series was booked (${count} appointments) but could not be linked to the package. Link each visit from its edit dialog before completion.`,
+          );
+          onSaved();
+          return;
+        }
+        toast.success(
+          ar
+            ? `تم حجز ${count} موعد وربطهم بالباقة، والخصم تلقائي عند تنفيذ كل جلسة`
+            : `Booked ${count} appointments linked to the package; each completion deducts automatically`,
+        );
+        onSaved();
+        return;
+      }
       toast.success(
         ar ? `تم حجز ${count} موعد في السلسلة` : `Booked ${count} appointments in the series`,
       );

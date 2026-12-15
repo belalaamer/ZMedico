@@ -20,6 +20,7 @@ import PatientTreatmentPlans from "./PatientTreatmentPlans";
 import PatientBodyMap from "./PatientBodyMap";
 import PatientTimeline from "./PatientTimeline";
 import PatientWalletTab from "./PatientWalletTab";
+import PatientSessionPackages from "./PatientSessionPackages";
 import { Can } from "@/components/Can";
 import PatientSummaryStrip from "./PatientSummaryStrip";
 import PatientFinancialCard from "./PatientFinancialCard";
@@ -494,6 +495,7 @@ export default function PatientProfile() {
         <TabsContent value="financial" className="mt-4 space-y-6">
           <Can module="invoices" action="view" fallback={<div className="text-center text-muted-foreground py-10">{lang === "ar" ? "لا تملك صلاحية الوصول" : "Access denied"}</div>}>
             <PatientWalletTab key={reloadKey} patientId={patient.id} />
+            <PatientSessionPackages patientId={patient.id} invoices={invoices} />
 
             <section className="space-y-2">
               <div className="flex items-center justify-between gap-2">

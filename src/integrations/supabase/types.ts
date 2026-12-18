@@ -273,6 +273,7 @@ export type Database = {
           max_appointments_per_slot: number
           max_future_booking_days: number
           min_advance_booking_hours: number
+          pending_booking_holds_slot: boolean
           reminder_hours_before: number[]
           require_confirmation: boolean
           slot_duration_minutes: number
@@ -290,6 +291,7 @@ export type Database = {
           max_appointments_per_slot?: number
           max_future_booking_days?: number
           min_advance_booking_hours?: number
+          pending_booking_holds_slot?: boolean
           reminder_hours_before?: number[]
           require_confirmation?: boolean
           slot_duration_minutes?: number
@@ -307,6 +309,7 @@ export type Database = {
           max_appointments_per_slot?: number
           max_future_booking_days?: number
           min_advance_booking_hours?: number
+          pending_booking_holds_slot?: boolean
           reminder_hours_before?: number[]
           require_confirmation?: boolean
           slot_duration_minutes?: number

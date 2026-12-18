@@ -40,20 +40,38 @@ type BrandingContextValue = {
 
 const BrandingContext = createContext<BrandingContextValue>({ branding: null, loading: false, isBrandedTenantHost: false });
 
+declare global {
+  interface Window {
+    // Injected by the Worker into the HTML shell on tenant hostnames so the
+    // clinic palette, name and favicon are right at first paint instead of
+    // flashing the platform purple until the branding RPC returns.
+    __ZMEDICO_TENANT_BRANDING__?: TenantBranding;
+  }
+}
+
+function injectedBranding(): TenantBranding | null {
+  try {
+    const row = typeof window !== "undefined" ? window.__ZMEDICO_TENANT_BRANDING__ : undefined;
+    return row && typeof row === "object" && typeof row.display_name === "string" ? row : null;
+  } catch { return null; }
+}
+
 function isPlatformHost(hostname: string) {
   return !hostname || hostname === "localhost" || hostname === "127.0.0.1" || hostname.endsWith(".workers.dev") || hostname === "zmedico.com" || hostname === "www.zmedico.com";
 }
 
 export function TenantBrandingProvider({ children }: { children: ReactNode }) {
   const { lang } = useI18n();
-  const [branding, setBranding] = useState<TenantBranding | null>(null);
+  const [branding, setBranding] = useState<TenantBranding | null>(() => injectedBranding());
   const [loading, setLoading] = useState(false);
-  const [isBrandedTenantHost, setIsBrandedTenantHost] = useState(false);
+  const [isBrandedTenantHost, setIsBrandedTenantHost] = useState(() => injectedBranding() !== null);
 
   useEffect(() => {
     let active = true;
     const hostname = typeof window === "undefined" ? "" : window.location.hostname.toLowerCase();
-    const brandedHost = !isPlatformHost(hostname);
+    // The Worker only injects branding on tenant hostnames, so its presence
+    // is itself proof of a branded host.
+    const brandedHost = injectedBranding() !== null || !isPlatformHost(hostname);
     setIsBrandedTenantHost(brandedHost);
     if (!brandedHost) {
       setBranding(null);
@@ -66,12 +84,15 @@ export function TenantBrandingProvider({ children }: { children: ReactNode }) {
       .then(({ data, error }) => {
         if (!active) return;
         const row = Array.isArray(data) ? data[0] : data;
-        setBranding(error || !row ? null : row as TenantBranding);
+        // Keep the Worker-injected branding if the refresh fails: dropping
+        // it would flash the platform palette the injection exists to avoid.
+        if (!error && row) setBranding(row as TenantBranding);
+        else if (!injectedBranding()) setBranding(null);
         setLoading(false);
       })
       .catch(() => {
         if (active) {
-          setBranding(null);
+          if (!injectedBranding()) setBranding(null);
           setLoading(false);
         }
       });

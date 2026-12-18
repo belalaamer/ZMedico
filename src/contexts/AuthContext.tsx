@@ -3,6 +3,7 @@ import type { Dispatch, SetStateAction } from "react";
 import type { Session, User } from "@supabase/supabase-js";
 import { supabase } from "@/integrations/supabase/client";
 import { useI18n } from "@/contexts/I18nContext";
+import { languageFromUrl } from "@/lib/urlLanguage";
 import { withTimeout } from "@/lib/withTimeout";
 import { markSignOutReason, takeSignOutReason, type SignOutReason } from "@/lib/authSignOutReason";
 import { resetAuthzStore } from "@/lib/authz/sharedAuthzStore";
@@ -122,7 +123,7 @@ const SESSION_NOTICES: Record<SessionNotice, { ar: string; en: string }> = {
 };
 
 function notifySessionEnded(notice: SessionNotice) {
-  const lang = (typeof window !== "undefined" && localStorage.getItem("zmedico.lang")) || "ar";
+  const lang = languageFromUrl() || (typeof window !== "undefined" && localStorage.getItem("zmedico.lang")) || "ar";
   const copy = SESSION_NOTICES[notice];
   try {
     toast({ title: lang === "ar" ? copy.ar : copy.en });

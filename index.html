@@ -16,12 +16,16 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <meta name="apple-mobile-web-app-title" content="ZMedico" />
     <script>
-      // Match the first paint to the saved language; React keeps this in sync afterwards.
+      // Match the first paint to the language carried in the link (?lang=,
+      // e.g. from the clinic website) before any saved preference; React
+      // keeps this in sync afterwards and gives ?lang= the same priority.
       try {
+        var urlLang = new URLSearchParams(window.location.search).get("lang");
         var savedLang = localStorage.getItem("zmedico.lang");
-        if (savedLang === "ar" || savedLang === "en") {
-          document.documentElement.lang = savedLang;
-          document.documentElement.dir = savedLang === "ar" ? "rtl" : "ltr";
+        var firstLang = urlLang === "ar" || urlLang === "en" ? urlLang : savedLang;
+        if (firstLang === "ar" || firstLang === "en") {
+          document.documentElement.lang = firstLang;
+          document.documentElement.dir = firstLang === "ar" ? "rtl" : "ltr";
         }
       } catch (_) {}
     </script>

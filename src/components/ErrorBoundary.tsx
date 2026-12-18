@@ -7,6 +7,9 @@ type State = { error: Error | null };
 
 function readStoredLang(): "en" | "ar" {
   try {
+    // Same priority as I18nContext: the link language (?lang=) first.
+    const urlLang = typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("lang") : null;
+    if (urlLang === "ar" || urlLang === "en") return urlLang;
     return typeof window !== "undefined" && window.localStorage.getItem("zmedico.lang") === "ar" ? "ar" : "en";
   } catch {
     return "en";

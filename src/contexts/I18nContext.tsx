@@ -1,6 +1,8 @@
 import { createContext, useContext, useEffect, useRef, useState, ReactNode } from "react";
 import { dict, type Lang, type DictKey } from "@/lib/i18n";
 import { supabase } from "@/integrations/supabase/client";
+import { languageFromUrl } from "@/lib/urlLanguage";
+
 
 type Ctx = {
   lang: Lang;
@@ -12,13 +14,19 @@ type Ctx = {
 const I18nContext = createContext<Ctx | null>(null);
 const supportedLanguage = (value: unknown): value is Lang => value === "en" || value === "ar";
 
+
 export function I18nProvider({ children }: { children: ReactNode }) {
   const [lang, setLangState] = useState<Lang>(() => {
+    const fromUrl = languageFromUrl();
+    if (fromUrl) return fromUrl;
     try {
       const stored = typeof window !== "undefined" ? localStorage.getItem("zmedico.lang") : null;
       return supportedLanguage(stored) ? stored : "en";
     } catch { return "en"; }
   });
+  // While set, the profile preference must not overwrite the link language.
+  // A manual switch clears it: the person's own choice then wins again.
+  const urlLanguage = useRef<Lang | null>(languageFromUrl());
   const actor = useRef<string | null>(null);
   const identityVersion = useRef(0);
   const preferenceVersion = useRef(0);
@@ -41,7 +49,7 @@ export function I18nProvider({ children }: { children: ReactNode }) {
     const loadPreference = async (uid: string, identity: number, preference: number) => {
       try {
         const { data, error } = await supabase.from("profiles").select("preferred_lang").eq("id", uid).maybeSingle();
-        if (!error && live.current && actor.current === uid && identityVersion.current === identity
+        if (!error && !urlLanguage.current && live.current && actor.current === uid && identityVersion.current === identity
             && preferenceVersion.current === preference && supportedLanguage(data?.preferred_lang)) {
           setLangState(data.preferred_lang);
         }
@@ -86,6 +94,7 @@ export function I18nProvider({ children }: { children: ReactNode }) {
 
   const setLang = (l: Lang) => {
     if (!supportedLanguage(l)) return;
+    urlLanguage.current = null;
     const identity = identityVersion.current;
     const preference = ++preferenceVersion.current;
     const selectedActor = actor.current;

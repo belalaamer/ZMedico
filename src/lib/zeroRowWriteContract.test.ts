@@ -209,6 +209,7 @@ describe("zero-row write contract (batches 13-17)", () => {
     // their order, and their markers are the set batch 17 measured — the two
     // Schedules entries still read the same scoped delete statements. The
     // pending-booking no-hold toggle moved AppointmentSettings by nine lines.
+    // The ?lang= priority work moved the I18nContext write by nine lines.
     expect(marked).toEqual([
       "src/pages/hr/Schedules.tsx:141 .delete()",
       "src/pages/hr/Schedules.tsx:188 .delete()",
@@ -217,7 +218,7 @@ describe("zero-row write contract (batches 13-17)", () => {
       "src/components/layout/Topbar.tsx:143 .update(",
       "src/lib/queueAlerts.ts:112 .update(",
       "src/lib/queueAlerts.ts:114 .update(",
-      "src/contexts/I18nContext.tsx:106 .update(",
+      "src/contexts/I18nContext.tsx:115 .update(",
       "src/pages/branches/Branches.tsx:285 .update(",
       "src/pages/settings/AppointmentSettings.tsx:127 .delete()",
       "src/pages/hr/Payroll.tsx:214 .delete()",

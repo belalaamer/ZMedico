@@ -7,6 +7,7 @@ export interface Env {
 
 const DOMAIN_FUNCTION_URL = "https://rqcmnfzfytyyicelvifk.supabase.co/functions/v1/manage-custom-domain";
 const SUPABASE_REST_URL = "https://rqcmnfzfytyyicelvifk.supabase.co/rest/v1/rpc/resolve_active_tenant_domain";
+const SUPABASE_BRANDING_URL = "https://rqcmnfzfytyyicelvifk.supabase.co/rest/v1/rpc/get_public_tenant_branding";
 const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_Vu3oi0N4hmxPzTsScwrwFA_Wt3-CUyU";
 // The only suffix a provider-issued clinic subdomain ends in. zmedico.com is
 // the project's single domain for the site, e-mail and invitations, so the
@@ -108,6 +109,143 @@ async function hasActiveTenantDomain(hostname: string): Promise<boolean> {
   } finally {
     clearTimeout(timeout);
   }
+}
+
+
+type TenantBrandingRow = {
+  tenant_id?: unknown;
+  display_name?: unknown;
+  tenant_name_en?: unknown;
+  tenant_name_ar?: unknown;
+  logo_url?: unknown;
+  favicon_url?: unknown;
+  primary_color?: unknown;
+  secondary_color?: unknown;
+  accent_color?: unknown;
+  show_powered_by?: unknown;
+  display_name_source?: unknown;
+  logo_source?: unknown;
+  favicon_source?: unknown;
+  colors_source?: unknown;
+};
+
+const ZMEDICO_BRAND_DEFAULTS = { primary: "#3a1a5e", secondary: "#6d3bb3", accent: "#d7b86e" } as const;
+const HEX_COLOR = /^#[0-9a-fA-F]{6}$/;
+
+function brandColor(value: unknown, fallback: string): string {
+  return typeof value === "string" && HEX_COLOR.test(value.trim()) ? value.trim() : fallback;
+}
+
+// Same conversion TenantBrandingContext applies after the RPC returns; doing
+// it here lets the served HTML carry the tenant palette at first paint.
+function hexToHslParts(value: string): { h: number; s: number; l: number; components: string } | null {
+  if (!HEX_COLOR.test(value)) return null;
+  const int = Number.parseInt(value.slice(1), 16);
+  const r = ((int >> 16) & 255) / 255;
+  const g = ((int >> 8) & 255) / 255;
+  const b = (int & 255) / 255;
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  const lightness = (max + min) / 2;
+  const delta = max - min;
+  let hue = 0;
+  if (delta !== 0) {
+    if (max === r) hue = ((g - b) / delta) % 6;
+    else if (max === g) hue = (b - r) / delta + 2;
+    else hue = (r - g) / delta + 4;
+    hue *= 60;
+    if (hue < 0) hue += 360;
+  }
+  const saturation = delta === 0 ? 0 : delta / (1 - Math.abs(2 * lightness - 1));
+  const h = Math.round(hue);
+  const sat = Math.round(saturation * 100);
+  const l = Math.round(lightness * 100);
+  return { h, s: sat, l, components: `${h} ${sat}% ${l}%` };
+}
+
+async function fetchTenantBranding(hostname: string): Promise<TenantBrandingRow | null> {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 2_000);
+  try {
+    const response = await fetch(SUPABASE_BRANDING_URL, {
+      method: "POST",
+      headers: { apikey: SUPABASE_PUBLISHABLE_KEY, "Content-Type": "application/json" },
+      body: JSON.stringify({ _hostname: hostname }),
+      signal: controller.signal,
+    });
+    if (!response.ok) return null;
+    const payload = await response.json() as unknown;
+    const row = Array.isArray(payload) ? payload[0] : payload;
+    return row && typeof row === "object" ? row as TenantBrandingRow : null;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+function safeBrandUrl(value: unknown): string | null {
+  if (typeof value !== "string" || !value.trim()) return null;
+  try {
+    const parsed = new URL(value.trim());
+    return parsed.protocol === "https:" ? parsed.toString() : null;
+  } catch { return null; }
+}
+
+// Rewrite the SPA shell for a tenant hostname so the clinic identity is
+// present in the first paint: palette variables + data-tenant-branded on
+// <html> (the exact hooks index.css and TenantBrandingContext use), the
+// tenant title/theme colour/favicon, the link language (?lang=) as lang/dir,
+// and the branding row itself for React to start from. Without this the
+// shell paints ZMedico purple and only recolours once React mounts and the
+// branding RPC returns — the visible flash on app/portal/book hostnames.
+function injectTenantBranding(html: string, branding: TenantBrandingRow, lang: "ar" | "en" | null): string {
+  const tenantColors = branding.colors_source !== "zmedico";
+  const primary = tenantColors ? brandColor(branding.primary_color, ZMEDICO_BRAND_DEFAULTS.primary) : ZMEDICO_BRAND_DEFAULTS.primary;
+  const secondary = tenantColors ? brandColor(branding.secondary_color, ZMEDICO_BRAND_DEFAULTS.secondary) : ZMEDICO_BRAND_DEFAULTS.secondary;
+  const accent = tenantColors ? brandColor(branding.accent_color, ZMEDICO_BRAND_DEFAULTS.accent) : ZMEDICO_BRAND_DEFAULTS.accent;
+  const localizedName = lang === "ar"
+    ? (typeof branding.tenant_name_ar === "string" && branding.tenant_name_ar.trim() ? branding.tenant_name_ar : branding.display_name)
+    : (typeof branding.tenant_name_en === "string" && branding.tenant_name_en.trim() ? branding.tenant_name_en : branding.display_name);
+  const displayName = branding.display_name_source === "zmedico"
+    ? "ZMedico"
+    : (typeof localizedName === "string" && localizedName.trim() ? localizedName.trim().slice(0, 120) : "ZMedico");
+  const favicon = branding.favicon_source === "zmedico" ? null : safeBrandUrl(branding.favicon_url);
+
+  const variables: string[] = [];
+  for (const [name, colour] of [["primary", primary], ["secondary", secondary], ["accent", accent]] as const) {
+    variables.push(`--tenant-brand-${name}:${colour}`);
+    const hsl = hexToHslParts(colour);
+    if (hsl) {
+      variables.push(`--tenant-brand-${name}-h:${hsl.h}`);
+      variables.push(`--tenant-brand-${name}-s:${hsl.s}%`);
+      variables.push(`--tenant-brand-${name}-l:${hsl.l}%`);
+      variables.push(`--tenant-brand-${name}-hsl:${hsl.components}`);
+    }
+  }
+  const secondaryHsl = hexToHslParts(secondary);
+  const firstPaintBackground = secondaryHsl ? `hsl(${secondaryHsl.h} 45% 97%)` : "#ffffff";
+
+  const htmlLang = lang ?? "en";
+  const htmlDir = htmlLang === "ar" ? "rtl" : "ltr";
+  let out = html.replace(/<html\b[^>]*>/i,
+    `<html lang="${htmlLang}" dir="${htmlDir}" data-tenant-branded="true" style="${variables.join(";")}">`);
+  out = out.replace(/<meta name="theme-color" content="[^"]*"\s*\/?>/i,
+    `<meta name="theme-color" content="${primary}" />`);
+  out = out.replace(/<meta name="apple-mobile-web-app-title" content="[^"]*"\s*\/?>/i,
+    `<meta name="apple-mobile-web-app-title" content="${escapeHtml(displayName)}" />`);
+  if (favicon) {
+    out = out.replace(/<link rel="icon"[^>]*>/i,
+      `<link rel="icon" data-tenant-favicon="true" href="${escapeHtml(favicon)}" />`);
+  }
+  out = out.replace(/<title>[^<]*<\/title>/i, `<title>${escapeHtml(displayName)}</title>`);
+  const brandingJson = JSON.stringify(branding)
+    .replace(/</g, "\\u003c").replace(/>/g, "\\u003e").replace(/&/g, "\\u0026")
+    .replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029");
+  const injection = `<style id="tenant-brand-first-paint">html,body{background:${firstPaintBackground}}</style>`
+    + `<script>window.__ZMEDICO_TENANT_BRANDING__=${brandingJson};</script>`;
+  out = out.includes("</head>") ? out.replace("</head>", `${injection}</head>`) : injection + out;
+  return out;
 }
 
 function jsonResponse(body: unknown, status: number, request: Request): Response {
@@ -299,6 +437,7 @@ export default {
     // and gets a 404 instead of the site.
     const providerSubdomain = !isPlatformHostname && isProviderSubdomainHost(hostname);
     const customTenantHostname = !isPlatformHostname && !hostname.endsWith(".workers.dev");
+    let tenantBranding: TenantBrandingRow | null = null;
     if (isHtmlRequest && (providerSubdomain || customTenantHostname)) {
       const active = await hasActiveTenantDomain(hostname);
       if (!active) return new Response(providerSubdomain ? "Tenant subdomain is not active" : "Tenant domain is not active", { status: 404, headers: { "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" } });
@@ -307,9 +446,11 @@ export default {
       if (pathname === "/" || pathname === "/index.html") {
         const loginUrl = new URL(request.url);
         loginUrl.pathname = "/auth";
-        loginUrl.search = "";
+        // Keep the query: ?lang= carries the website language into the
+        // portal/booking, and UTM parameters carry campaign attribution.
         return Response.redirect(loginUrl.toString(), 302);
       }
+      tenantBranding = await fetchTenantBranding(hostname);
     }
     if (isHtmlRequest) {
       url.searchParams.set("__zmedico_build", "whitelabel-20260825");
@@ -362,6 +503,17 @@ export default {
       applyBrowserSecurityHeaders(headers);
       if (isHtmlRequest) {
         headers.set("cache-control", "no-store, max-age=0");
+        if (tenantBranding && response.ok && contentType.includes("text/html")) {
+          const langParam = url.searchParams.get("lang");
+          const shell = injectTenantBranding(
+            await response.text(),
+            tenantBranding,
+            langParam === "ar" || langParam === "en" ? langParam : null,
+          );
+          headers.delete("content-length");
+          headers.delete("etag");
+          return new Response(shell, { status: response.status, statusText: response.statusText, headers });
+        }
       } else {
         headers.set("content-type", "text/javascript; charset=UTF-8");
       }

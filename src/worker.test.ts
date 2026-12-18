@@ -73,7 +73,7 @@ describe("custom domain gateway", () => {
     const response = await worker.fetch(new Request("https://blitzphysio.zmedico.com/?utm_source=marketing", { method: "GET" }), testEnv({ fetch: assetsFetch } as unknown as Env["ASSETS"]));
 
     expect(response.status).toBe(302);
-    expect(response.headers.get("Location")).toBe("https://blitzphysio.zmedico.com/auth");
+    expect(response.headers.get("Location")).toBe("https://blitzphysio.zmedico.com/auth?utm_source=marketing");
     expect(assetsFetch).not.toHaveBeenCalled();
   });
 
@@ -88,6 +88,42 @@ describe("custom domain gateway", () => {
     expect(response.headers.get("Location")).toBe("https://www.psipump.com/auth");
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(assetsFetch).not.toHaveBeenCalled();
+  });
+
+
+  it("injects tenant branding and link language into the HTML shell before first paint", async () => {
+    const branding = [{
+      tenant_id: "tenant-1", display_name: "Blitz Physio", tenant_name_en: "Blitz Physio", tenant_name_ar: "Blitz Physio",
+      logo_url: "https://blitzphysio.com/assets/logo_dark.png", favicon_url: "https://blitzphysio.com/assets/logo_dark.png",
+      primary_color: "#0D1520", secondary_color: "#155A87", accent_color: "#D6A24A", show_powered_by: false,
+      display_name_source: "tenant", logo_source: "tenant", favicon_source: "tenant", colors_source: "tenant",
+    }];
+    const fetchMock = vi.fn(async (input: string) => new Response(
+      JSON.stringify(String(input).includes("get_public_tenant_branding") ? branding : [{ tenant_id: "tenant-1" }]),
+      { status: 200, headers: { "Content-Type": "application/json" } },
+    ));
+    vi.stubGlobal("fetch", fetchMock);
+    const shell = '<!doctype html><html lang="en"><head><meta name="theme-color" content="#3a1a5e" />'
+      + '<meta name="apple-mobile-web-app-title" content="ZMedico" /><link rel="icon" type="image/x-icon" href="/favicon.ico" />'
+      + '<title>ZMedico</title></head><body><div id="root"></div></body></html>';
+    const assetsFetch = vi.fn().mockResolvedValue(new Response(shell, { status: 200, headers: { "Content-Type": "text/html" } }));
+
+    const arabic = await worker.fetch(new Request("https://portal.blitzphysio.com/patient-portal/login?lang=ar"), testEnv({ fetch: assetsFetch } as unknown as Env["ASSETS"]));
+    const arabicHtml = await arabic.text();
+    expect(arabic.status).toBe(200);
+    expect(arabicHtml).toContain('<html lang="ar" dir="rtl" data-tenant-branded="true"');
+    expect(arabicHtml).toContain("--tenant-brand-primary:#0D1520");
+    expect(arabicHtml).toContain("--tenant-brand-secondary:#155A87");
+    expect(arabicHtml).toContain("--tenant-brand-accent:#D6A24A");
+    expect(arabicHtml).toContain('<meta name="theme-color" content="#0D1520" />');
+    expect(arabicHtml).toContain("<title>Blitz Physio</title>");
+    expect(arabicHtml).toContain('href="https://blitzphysio.com/assets/logo_dark.png"');
+    expect(arabicHtml).toContain("window.__ZMEDICO_TENANT_BRANDING__=");
+    expect(arabicHtml).not.toContain("#3a1a5e");
+
+    assetsFetch.mockResolvedValue(new Response(shell, { status: 200, headers: { "Content-Type": "text/html" } }));
+    const english = await worker.fetch(new Request("https://book.blitzphysio.com/book?tenant=blitz-physio&lang=en"), testEnv({ fetch: assetsFetch } as unknown as Env["ASSETS"]));
+    expect(await english.text()).toContain('<html lang="en" dir="ltr" data-tenant-branded="true"');
   });
 
   it("keeps the platform hostname on the public shell", async () => {

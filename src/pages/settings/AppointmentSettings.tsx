@@ -43,7 +43,7 @@ export default function AppointmentSettings() {
   // actually does for that branch instead of silently showing "off".
   const [f, setF] = useState<any>({
     slot_duration_minutes: 30, buffer_minutes: 0, max_appointments_per_slot: 1,
-    allow_online_booking: true, require_confirmation: true, booking_request_hold_minutes: 15,
+    allow_online_booking: true, require_confirmation: true, booking_request_hold_minutes: 15, pending_booking_holds_slot: true,
     cancellation_deadline_hours: 24, reminder_hours_before: [24, 2],
     max_future_booking_days: 30, min_advance_booking_hours: 1,
   });
@@ -54,13 +54,20 @@ export default function AppointmentSettings() {
     name_en: "", name_ar: "", resource_type: "room", capacity: 1, is_active: true, display_order: 0,
   });
   const [resourcesLoading, setResourcesLoading] = useState(false);
+  // pending_booking_holds_slot ships in a later migration; until the column
+  // exists the toggle stays disabled and save() omits the field so existing
+  // settings keep saving.
+  const [pendingHoldSupported, setPendingHoldSupported] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<BookingResource | null>(null);
   const [deleting, setDeleting] = useState(false);
 
   useEffect(() => {
     if (!branchId) return;
     supabase.from("appointment_settings").select("*").eq("branch_id", branchId).maybeSingle()
-      .then(({ data }) => { if (data) setF((current: any) => ({ ...current, ...data })); });
+      .then(({ data }) => {
+        setPendingHoldSupported(!!data && "pending_booking_holds_slot" in data);
+        if (data) setF((current: any) => ({ ...current, ...data }));
+      });
     void loadResources(branchId);
     void loadCatalogServices();
   }, [branchId]);
@@ -94,7 +101,9 @@ export default function AppointmentSettings() {
 
   const save = async () => {
     if (!branchId) return toast.error(t("branch"));
-    const { error } = await supabase.from("appointment_settings").upsert({ ...f, branch_id: branchId }, { onConflict: "branch_id" });
+    const { pending_booking_holds_slot, ...rest } = f;
+    const payload = pendingHoldSupported ? { ...rest, pending_booking_holds_slot } : rest;
+    const { error } = await supabase.from("appointment_settings").upsert({ ...payload, branch_id: branchId }, { onConflict: "branch_id" });
     if (error) return toast.error(error.message);
     toast.success(t("saved"));
   };
@@ -262,6 +271,12 @@ export default function AppointmentSettings() {
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
               <div className="flex items-center justify-between rounded-lg border p-3"><Label>{t("allowOnlineBooking")}</Label><Switch checked={!!f.allow_online_booking} onCheckedChange={v => setF({ ...f, allow_online_booking: v })} /></div>
               <div className="flex items-center justify-between rounded-lg border p-3"><Label>{t("requireConfirmation")}</Label><Switch checked={!!f.require_confirmation} onCheckedChange={v => setF({ ...f, require_confirmation: v })} /></div>
+              <div className="flex items-center justify-between rounded-lg border p-3"><Label>{lang === "ar" ? "الطلب المعلّق يحجز الميعاد" : "Pending request holds the slot"}</Label><Switch disabled={!pendingHoldSupported} checked={f.pending_booking_holds_slot !== false} onCheckedChange={v => setF({ ...f, pending_booking_holds_slot: v })} /></div>
+              <p className="text-xs leading-5 text-muted-foreground md:col-span-2 lg:col-span-3">{!pendingHoldSupported
+                ? (lang === "ar" ? "خيار حجز الميعاد للطلبات المعلقة لسه ما اتفعّلش في قاعدة البيانات." : "The pending-hold option is not activated in the database yet.")
+                : f.pending_booking_holds_slot !== false
+                  ? (lang === "ar" ? "الطلب المعلّق بيحجز الميعاد لحد ما تنتهي مهلة الاحتفاظ أو الاستقبال يأكد." : "A pending request reserves the slot until its hold expires or staff confirm it.")
+                  : (lang === "ar" ? "الطلب المعلّق ما بيحجزش الميعاد ولا بينتهي تلقائيًا: المواعيد تفضل متاحة لحد ما الاستقبال يتواصل ويأكد، وساعتها بس الميعاد يتحجز. كده الحجوزات الوهمية ما تقفلش المواعيد وحجوزات الليل ما تضيعش." : "A pending request holds nothing and never auto-expires: slots stay available until reception contacts the patient and confirms, and only then is the slot taken. Fake requests cannot lock the schedule and night requests are not lost.")}</p>
               <p className="text-xs leading-5 text-muted-foreground md:col-span-2 lg:col-span-3">{lang === "ar" ? "عند التفعيل، تظهر الحجوزات العامة كطلبات معلقة وتحتاج إلى تأكيد من فريق العيادة. عند الإيقاف، يتم تأكيدها تلقائيًا." : "When enabled, public bookings become pending requests that require staff confirmation. When disabled, they are confirmed automatically."}</p>
               <div className="rounded-lg border p-3 space-y-2"><Label>{t("reminderHoursBefore")}</Label><Input value={(f.reminder_hours_before ?? []).join(",")} onChange={e => setF({ ...f, reminder_hours_before: e.target.value.split(",").map(s => +s.trim()).filter(Boolean) })} placeholder="24, 2" /><p className="text-xs text-muted-foreground">{lang === "ar" ? "قيم مفصولة بفواصل" : "Comma-separated hours"}</p></div>
             </div>

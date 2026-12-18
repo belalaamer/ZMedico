@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useMemo, useState, type ReactNode
 import { supabase } from "@/integrations/supabase/client";
 import { useI18n } from "./I18nContext";
 import { localizedTenantName } from "@/lib/tenantName";
+import { hexToHslParts } from "@/lib/tenantBrandingColors";
 
 export type BrandingSource = "zmedico" | "tenant";
 
@@ -116,23 +117,47 @@ export function TenantBrandingProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     const root = document.documentElement;
-    if (!effectiveBranding) {
+    const properties = [
+      "--tenant-brand-primary",
+      "--tenant-brand-secondary",
+      "--tenant-brand-accent",
+      "--tenant-brand-primary-h",
+      "--tenant-brand-primary-s",
+      "--tenant-brand-primary-l",
+      "--tenant-brand-primary-hsl",
+      "--tenant-brand-secondary-h",
+      "--tenant-brand-secondary-s",
+      "--tenant-brand-secondary-l",
+      "--tenant-brand-secondary-hsl",
+      "--tenant-brand-accent-h",
+      "--tenant-brand-accent-s",
+      "--tenant-brand-accent-l",
+      "--tenant-brand-accent-hsl",
+    ];
+    const clear = () => {
       root.removeAttribute("data-tenant-branded");
-      root.style.removeProperty("--tenant-brand-primary");
-      root.style.removeProperty("--tenant-brand-secondary");
-      root.style.removeProperty("--tenant-brand-accent");
+      properties.forEach((property) => root.style.removeProperty(property));
+    };
+    if (!effectiveBranding) {
+      clear();
       return;
     }
     root.setAttribute("data-tenant-branded", "true");
-    root.style.setProperty("--tenant-brand-primary", effectiveBranding.primary_color);
-    root.style.setProperty("--tenant-brand-secondary", effectiveBranding.secondary_color);
-    root.style.setProperty("--tenant-brand-accent", effectiveBranding.accent_color);
-    return () => {
-      root.removeAttribute("data-tenant-branded");
-      root.style.removeProperty("--tenant-brand-primary");
-      root.style.removeProperty("--tenant-brand-secondary");
-      root.style.removeProperty("--tenant-brand-accent");
-    };
+    const colours = [
+      ["primary", effectiveBranding.primary_color],
+      ["secondary", effectiveBranding.secondary_color],
+      ["accent", effectiveBranding.accent_color],
+    ] as const;
+    colours.forEach(([name, colour]) => {
+      root.style.setProperty(`--tenant-brand-${name}`, colour);
+      const hsl = hexToHslParts(colour);
+      if (!hsl) return;
+      root.style.setProperty(`--tenant-brand-${name}-h`, String(hsl.h));
+      root.style.setProperty(`--tenant-brand-${name}-s`, `${hsl.s}%`);
+      root.style.setProperty(`--tenant-brand-${name}-l`, `${hsl.l}%`);
+      root.style.setProperty(`--tenant-brand-${name}-hsl`, hsl.components);
+    });
+    return clear;
   }, [effectiveBranding]);
 
   const value = useMemo(() => ({ branding: effectiveBranding, loading, isBrandedTenantHost }), [effectiveBranding, loading, isBrandedTenantHost]);

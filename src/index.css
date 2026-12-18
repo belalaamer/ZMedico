@@ -135,23 +135,72 @@ All colors MUST be HSL.
   .text-balance { text-wrap: balance; }
 }
 
-/* Tenant White-Label overrides. The values are validated as six-digit colors
-   by the database before they reach this surface. */
+/* Tenant White-Label overrides. The three stored colours are validated as
+   six-digit hex by the database; TenantBrandingContext also exposes their
+   HSL channels so the whole design system (buttons, focus rings, sidebar,
+   surfaces and borders) follows the clinic palette instead of only a few
+   utility classes. Primary is the deep brand colour, secondary is the
+   action colour, and accent is reserved for highlights. */
+html[data-tenant-branded="true"] {
+  --background: var(--tenant-brand-secondary-h) 45% 97%;
+  --foreground: var(--tenant-brand-primary-hsl);
+  --card: 0 0% 100%;
+  --card-foreground: var(--tenant-brand-primary-hsl);
+  --popover: 0 0% 100%;
+  --popover-foreground: var(--tenant-brand-primary-hsl);
+  --primary: var(--tenant-brand-secondary-hsl);
+  --primary-foreground: 0 0% 100%;
+  --primary-glow: var(--tenant-brand-secondary-h) var(--tenant-brand-secondary-s) calc(var(--tenant-brand-secondary-l) + 14%);
+  --secondary: var(--tenant-brand-secondary-h) 48% 94%;
+  --secondary-foreground: var(--tenant-brand-primary-hsl);
+  --muted: var(--tenant-brand-secondary-h) 38% 95%;
+  --muted-foreground: var(--tenant-brand-primary-h) 24% 38%;
+  --accent: var(--tenant-brand-accent-h) 72% 92%;
+  --accent-foreground: var(--tenant-brand-primary-hsl);
+  --border: var(--tenant-brand-secondary-h) 34% 88%;
+  --input: var(--tenant-brand-secondary-h) 34% 88%;
+  --ring: var(--tenant-brand-secondary-hsl);
+  --gradient-primary: linear-gradient(135deg, var(--tenant-brand-primary), var(--tenant-brand-secondary));
+  --gradient-card: linear-gradient(180deg, hsl(0 0% 100%), hsl(var(--tenant-brand-secondary-h) 45% 98%));
+  --shadow-card: 0 2px 12px -4px hsl(var(--tenant-brand-primary-hsl) / 0.10);
+  --shadow-elegant: 0 10px 30px -10px hsl(var(--tenant-brand-secondary-hsl) / 0.28);
+  --sidebar-background: var(--tenant-brand-primary-hsl);
+  --sidebar-foreground: var(--tenant-brand-secondary-h) 42% 88%;
+  --sidebar-primary: var(--tenant-brand-accent-hsl);
+  --sidebar-primary-foreground: var(--tenant-brand-primary-hsl);
+  --sidebar-accent: var(--tenant-brand-primary-h) var(--tenant-brand-primary-s) calc(var(--tenant-brand-primary-l) + 9%);
+  --sidebar-accent-foreground: 0 0% 100%;
+  --sidebar-border: var(--tenant-brand-primary-h) var(--tenant-brand-primary-s) calc(var(--tenant-brand-primary-l) + 16%);
+  --sidebar-ring: var(--tenant-brand-accent-hsl);
+  font-family: "Tajawal", "Montserrat", system-ui, sans-serif;
+}
+html[data-tenant-branded="true"] body,
+html[data-tenant-branded="true"][dir="rtl"] body,
+html[data-tenant-branded="true"][lang="ar"] body {
+  font-family: "Tajawal", "Montserrat", system-ui, sans-serif;
+}
+html.dark[data-tenant-branded="true"] {
+  --background: var(--tenant-brand-primary-h) var(--tenant-brand-primary-s) calc(var(--tenant-brand-primary-l) + 2%);
+  --foreground: var(--tenant-brand-secondary-h) 38% 94%;
+  --card: var(--tenant-brand-primary-h) var(--tenant-brand-primary-s) calc(var(--tenant-brand-primary-l) + 6%);
+  --card-foreground: var(--tenant-brand-secondary-h) 38% 94%;
+  --popover: var(--tenant-brand-primary-h) var(--tenant-brand-primary-s) calc(var(--tenant-brand-primary-l) + 6%);
+  --popover-foreground: var(--tenant-brand-secondary-h) 38% 94%;
+  --primary: var(--tenant-brand-secondary-h) var(--tenant-brand-secondary-s) calc(var(--tenant-brand-secondary-l) + 16%);
+  --primary-foreground: 0 0% 100%;
+  --secondary: var(--tenant-brand-primary-h) var(--tenant-brand-primary-s) calc(var(--tenant-brand-primary-l) + 12%);
+  --secondary-foreground: var(--tenant-brand-secondary-h) 38% 94%;
+  --muted: var(--tenant-brand-primary-h) var(--tenant-brand-primary-s) calc(var(--tenant-brand-primary-l) + 10%);
+  --muted-foreground: var(--tenant-brand-secondary-h) 28% 72%;
+  --accent: var(--tenant-brand-primary-h) var(--tenant-brand-primary-s) calc(var(--tenant-brand-primary-l) + 14%);
+  --accent-foreground: var(--tenant-brand-accent-h) 72% 82%;
+  --border: var(--tenant-brand-primary-h) var(--tenant-brand-primary-s) calc(var(--tenant-brand-primary-l) + 16%);
+  --input: var(--tenant-brand-primary-h) var(--tenant-brand-primary-s) calc(var(--tenant-brand-primary-l) + 16%);
+  --ring: var(--tenant-brand-accent-hsl);
+  --sidebar-background: var(--tenant-brand-primary-h) var(--tenant-brand-primary-s) calc(var(--tenant-brand-primary-l) + 1%);
+}
 html[data-tenant-branded="true"] .gradient-primary {
   background: linear-gradient(135deg, var(--tenant-brand-primary), var(--tenant-brand-secondary));
-}
-html[data-tenant-branded="true"] .text-primary {
-  color: var(--tenant-brand-primary) !important;
-}
-html[data-tenant-branded="true"] .border-primary,
-html[data-tenant-branded="true"] .border-sidebar-primary {
-  border-color: var(--tenant-brand-accent) !important;
-}
-html[data-tenant-branded="true"] .bg-sidebar {
-  background: var(--tenant-brand-primary) !important;
-}
-html[data-tenant-branded="true"] .bg-sidebar-accent {
-  background: color-mix(in srgb, var(--tenant-brand-secondary) 78%, white 22%) !important;
 }
 
 

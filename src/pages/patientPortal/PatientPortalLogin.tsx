@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { useNavigate } from "react-router-dom";
 import { LogIn, ShieldCheck } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -84,7 +84,7 @@ export default function PatientPortalLogin() {
           </div>
         </form>
       ) : null}
-      <div className="mt-4 flex items-center justify-between gap-3 text-xs"><Link className="text-primary hover:underline" to="/auth">{lang === "ar" ? "دخول الموظفين" : "Staff sign in"}</Link><button type="button" className="text-primary hover:underline" onClick={() => setLang(lang === "ar" ? "en" : "ar")}>{lang === "ar" ? "English" : "العربية"}</button></div>
+      <div className="mt-4 flex items-center justify-end gap-3 text-xs"><button type="button" className="text-primary hover:underline" onClick={() => setLang(lang === "ar" ? "en" : "ar")}>{lang === "ar" ? "English" : "العربية"}</button></div>
     </Card>
   </main>;
 }

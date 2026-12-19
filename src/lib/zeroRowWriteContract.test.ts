@@ -181,7 +181,7 @@ describe("zero-row write contract (batches 13-17)", () => {
       expect(e.src).not.toMatch(/\.from\(["']invoices["']\)[\s\S]{0,80}\.(?:update|insert)\(/);
       expect(e.src).not.toMatch(/\.from\(["']invoice_items["']\)[\s\S]{0,80}\.insert\(/);
     }
-    // 113 browser-authored deletes/updates remain across the 57 screens. Two
+    // 114 browser-authored deletes/updates remain across the 57 screens. Two
     // writes left this list for reviewed RPCs: Treasury.tsx's soft-delete now
     // calls fn_treasury_archive, and CreateInvoiceDialog.tsx's header/line/
     // coupon writes are owned by create_invoice_atomic. The app-wide census
@@ -189,7 +189,8 @@ describe("zero-row write contract (batches 13-17)", () => {
     // proved by `.select("*").single()` — a form this file's rows-back check
     // cannot see, so listing it would fail the screen rather than the defect.
     // The suppression write added one guarded update (select("id") + rowsWritten).
-    expect(all.reduce((n, e) => n + e.writes.length, 0)).toBe(113);
+    // Patient-portal uploads added the staff mark-reviewed update, likewise guarded.
+    expect(all.reduce((n, e) => n + e.writes.length, 0)).toBe(114);
   });
 
   it("proves every browser-authored write, or documents why zero rows is fine", () => {

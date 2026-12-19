@@ -73,11 +73,11 @@ function PortalDocuments({ lang, patientId }: { lang: "ar" | "en"; patientId: st
       const safe = file.name.replace(/[^a-zA-Z0-9._-]/g, "_").slice(0, 100) || "file";
       const path = `${patientId}/${Date.now()}-${safe}`;
       const { error: upErr } = await supabase.storage.from("patient-docs").upload(path, file);
-      if (upErr) { toast.error(upErr.message); continue; }
+      if (upErr) { toast.error(lang === "ar" ? "تعذر رفع الملف، أعد المحاولة" : "Upload failed, please retry"); continue; }
       const { error } = await supabase.rpc("patient_portal_register_upload" as any, {
         p_path: path, p_file_name: file.name, p_file_size: file.size, p_document_type: docType, p_consent: true,
       });
-      if (error) { await supabase.storage.from("patient-docs").remove([path]); toast.error(error.message); continue; }
+      if (error) { await supabase.storage.from("patient-docs").remove([path]); toast.error(lang === "ar" ? "تعذر تسجيل الملف، أعد المحاولة" : "Could not register the file, please retry"); continue; }
       toast.success(lang === "ar" ? "تم رفع الملف، وسيصل تنبيه للفريق لمراجعته" : "File uploaded — the team has been notified to review it");
     }
     setUploading(false);

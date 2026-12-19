@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { CalendarDays, CalendarPlus, Clock3, FileText, LogOut, Mail, Phone, ShieldCheck, Activity } from "lucide-react";
+import { CalendarDays, CalendarPlus, Clock3, FileText, LogOut, Mail, Phone, ShieldCheck, Activity, Upload, FolderOpen } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -42,6 +42,87 @@ function isAuthSessionError(error: unknown): boolean {
   if (anyErr.status === 401) return true;
   const text = `${anyErr.code ?? ""} ${anyErr.message ?? ""}`.toLowerCase();
   return /jwt|token|session|unauthoriz|not authenticated|invalid claim/.test(text);
+}
+
+type PortalDoc = { id: string; document_type: string; file_name: string; file_size: number | null; file_url: string; uploaded_via: string; review_status: string; created_at: string };
+const DOC_TYPES: Array<[string, string, string]> = [
+  ["xray", "أشعة سينية", "X-ray"], ["mri", "رنين مغناطيسي", "MRI"], ["ct_scan", "أشعة مقطعية", "CT scan"],
+  ["lab_result", "نتيجة تحاليل", "Lab result"], ["report", "تقرير طبي", "Medical report"], ["other", "ملف آخر", "Other file"],
+];
+
+function PortalDocuments({ lang, patientId }: { lang: "ar" | "en"; patientId: string }) {
+  const [docs, setDocs] = useState<PortalDoc[]>([]);
+  const [docType, setDocType] = useState("xray");
+  const [consent, setConsent] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const load = async () => {
+    const { data } = await supabase.rpc("patient_portal_documents" as any);
+    setDocs(Array.isArray(data) ? (data as PortalDoc[]) : []);
+  };
+  useEffect(() => { load(); /* eslint-disable-next-line */ }, []);
+  const upload = async (files: FileList | null) => {
+    if (!files?.length) return;
+    if (!consent) { toast.error(lang === "ar" ? "وافق على مشاركة الملف مع فريق العيادة أولًا" : "Please consent to sharing the file with the clinic team first"); return; }
+    const ALLOWED = /\.(jpe?g|png|webp|gif|pdf|dcm|dicom)$/i;
+    setUploading(true);
+    for (const file of Array.from(files)) {
+      if (file.size > 20 * 1024 * 1024 || !ALLOWED.test(file.name)) {
+        toast.error(lang === "ar" ? `${file.name}: نوع أو حجم غير مدعوم (حتى 20MB)` : `${file.name}: unsupported type or size (up to 20MB)`);
+        continue;
+      }
+      const safe = file.name.replace(/[^a-zA-Z0-9._-]/g, "_").slice(0, 100) || "file";
+      const path = `${patientId}/${Date.now()}-${safe}`;
+      const { error: upErr } = await supabase.storage.from("patient-docs").upload(path, file);
+      if (upErr) { toast.error(upErr.message); continue; }
+      const { error } = await supabase.rpc("patient_portal_register_upload" as any, {
+        p_path: path, p_file_name: file.name, p_file_size: file.size, p_document_type: docType, p_consent: true,
+      });
+      if (error) { await supabase.storage.from("patient-docs").remove([path]); toast.error(error.message); continue; }
+      toast.success(lang === "ar" ? "تم رفع الملف، وسيصل تنبيه للفريق لمراجعته" : "File uploaded — the team has been notified to review it");
+    }
+    setUploading(false);
+    load();
+  };
+  const open = async (path: string) => {
+    const { data } = await supabase.storage.from("patient-docs").createSignedUrl(path, 3600);
+    if (data?.signedUrl) window.open(data.signedUrl, "_blank");
+  };
+  const typeLabel = (v: string) => DOC_TYPES.find(([k]) => k === v)?.[lang === "ar" ? 1 : 2] || v;
+  return (
+    <Card className="p-5">
+      <h2 className="flex items-center gap-2 text-lg font-bold"><FolderOpen className="size-5 text-primary" />{lang === "ar" ? "أشعاتي وملفاتي" : "My scans & files"}</h2>
+      <p className="mt-1 text-sm text-muted-foreground">{lang === "ar" ? "ارفع أشعة أو تقريرًا أو صورة، وسيظهر مباشرة في ملفك عند فريق العيادة." : "Upload a scan, report or image — it appears directly in your file for the clinic team."}</p>
+      <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-end">
+        <label className="flex-1 space-y-1.5 text-sm">
+          <span className="font-medium">{lang === "ar" ? "نوع الملف" : "File type"}</span>
+          <select value={docType} onChange={(e) => setDocType(e.target.value)} className="h-10 w-full rounded-md border bg-background px-3 text-sm">
+            {DOC_TYPES.map(([k, ar, en]) => <option key={k} value={k}>{lang === "ar" ? ar : en}</option>)}
+          </select>
+        </label>
+        <label className={`flex cursor-pointer items-center justify-center gap-2 rounded-lg border border-dashed px-4 py-2.5 text-sm ${consent ? "hover:bg-muted/40" : "opacity-60"}`}>
+          <Upload className="size-4" />{uploading ? (lang === "ar" ? "جارٍ الرفع…" : "Uploading…") : (lang === "ar" ? "رفع ملف" : "Upload file")}
+          <input type="file" multiple accept=".jpg,.jpeg,.png,.webp,.gif,.pdf,.dcm,.dicom" className="hidden" disabled={uploading} onChange={(e) => upload(e.target.files)} />
+        </label>
+      </div>
+      <label className="mt-3 flex items-start gap-2 text-xs leading-5 text-muted-foreground">
+        <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} className="mt-0.5" />
+        {lang === "ar" ? "أوافق على مشاركة الملفات التي أرفعها مع فريق العيادة المعالج، وأعلم أنها تُحفظ بشكل خاص ولا يطّلع عليها إلا الفريق المختص." : "I consent to sharing the files I upload with my treating clinic team, and understand they are stored privately and seen only by the authorised team."}
+      </label>
+      <div className="mt-4 divide-y">
+        {docs.length ? docs.map((d) => (
+          <div key={d.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
+            <button onClick={() => open(d.file_url)} className="min-w-0 text-start">
+              <span className="block truncate text-sm font-medium hover:underline">{d.file_name}</span>
+              <span className="text-xs text-muted-foreground">{typeLabel(d.document_type)} · {date(d.created_at, lang)}{d.uploaded_via === "patient_portal" ? (lang === "ar" ? " · رفعته أنت" : " · uploaded by you") : ""}</span>
+            </button>
+            <Badge variant={d.review_status === "pending" ? "default" : "outline"}>
+              {d.review_status === "pending" ? (lang === "ar" ? "بانتظار مراجعة الفريق" : "Awaiting team review") : (lang === "ar" ? "تمت مراجعته" : "Reviewed")}
+            </Badge>
+          </div>
+        )) : <p className="py-4 text-center text-sm text-muted-foreground">{lang === "ar" ? "لا توجد ملفات بعد" : "No files yet"}</p>}
+      </div>
+    </Card>
+  );
 }
 
 export default function PatientPortal() {
@@ -238,6 +319,7 @@ export default function PatientPortal() {
           <Card className="border-primary/20 bg-primary/5 p-5"><h2 className="font-bold">{lang === "ar" ? "الشكاوى والتواصل" : "Complaints & contact"}</h2><p className="mt-2 text-sm leading-6 text-muted-foreground">{complaintText || (lang === "ar" ? "للاستفسارات أو الشكاوى تواصل مع العيادة عبر إحدى القنوات التالية." : "For questions or complaints, contact the clinic through one of the channels below.")}</p><div className="mt-4 flex flex-wrap gap-2">{supportEmail ? <Button asChild variant="outline" size="sm"><a href={`mailto:${supportEmail}`}><Mail className="me-2 size-4" />{supportEmail}</a></Button> : null}{supportPhone ? <Button asChild variant="outline" size="sm"><a href={`tel:${supportPhone}`}><Phone className="me-2 size-4" />{supportPhone}</a></Button> : null}{!supportEmail && !supportPhone ? <p className="text-xs text-muted-foreground">{lang === "ar" ? "لم تضبط العيادة قنوات التواصل بعد." : "The clinic has not configured contact channels yet."}</p> : null}</div></Card>
         </div>
       </div>
+      <PortalDocuments lang={lang} patientId={data.patient.id} />
       <Card className="border-primary/20 bg-background p-5">
         <h2 className="font-bold">{lang === "ar" ? "اسم المستخدم" : "Username"}</h2>
         <p className="mt-1 text-sm text-muted-foreground">{lang === "ar" ? "اختياري. يمكنك استخدامه بدل البريد الإلكتروني عند الدخول." : "Optional. You can use it instead of your email when signing in."}</p>

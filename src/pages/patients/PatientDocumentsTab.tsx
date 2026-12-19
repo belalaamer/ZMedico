@@ -153,7 +153,21 @@ export default function PatientDocumentsTab({ patientId, autoOpenUpload }: Props
                 </button>
                 <div className="text-xs text-muted-foreground truncate">
                   {documentTypeLabel(d.document_type, t)} · {formatDate(d.created_at, lang)}
+                  {d.uploaded_via === "patient_portal" ? (lang === "ar" ? " · من بوابة المريض" : " · from patient portal") : ""}
                 </div>
+                {d.review_status === "pending" ? (
+                  <button
+                    className="mt-1 rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-800 hover:bg-amber-200"
+                    onClick={async () => {
+                      const { error } = await supabase.from("patient_documents")
+                        .update({ review_status: "reviewed", reviewed_by: user?.id, reviewed_at: new Date().toISOString() } as any)
+                        .eq("id", d.id);
+                      if (error) toast.error(error.message); else { toast.success(lang === "ar" ? "تمت المراجعة" : "Marked reviewed"); load(); }
+                    }}
+                  >
+                    {lang === "ar" ? "بانتظار المراجعة — اضغط بعد مراجعته" : "Awaiting review — click when reviewed"}
+                  </button>
+                ) : null}
               </div>
               <Can permission="medical_records.delete">
                 <Button variant="ghost" size="icon" onClick={() => setDeleteTarget(d)}>

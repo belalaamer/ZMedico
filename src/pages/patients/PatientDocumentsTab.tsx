@@ -163,7 +163,7 @@ export default function PatientDocumentsTab({ patientId, autoOpenUpload }: Props
                         .update({ review_status: "reviewed", reviewed_by: user?.id, reviewed_at: new Date().toISOString() } as any)
                         .eq("id", d.id)
                         .select("id");
-                      if (error || rowsWritten(data) === 0) toast.error(error?.message ?? notConfirmedCopy(lang, "save")); else { toast.success(lang === "ar" ? "تمت المراجعة" : "Marked reviewed"); load(); }
+                      if (error || rowsWritten(data) === 0) toast.error(notConfirmedCopy(lang, "save")); else { toast.success(lang === "ar" ? "تمت المراجعة" : "Marked reviewed"); load(); }
                     }}
                   >
                     {lang === "ar" ? "بانتظار المراجعة — اضغط بعد مراجعته" : "Awaiting review — click when reviewed"}

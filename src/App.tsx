@@ -24,6 +24,8 @@ const Pricing = lazy(() => import("@/pages/pricing/Pricing"));
 const PublicBooking = lazy(() => import("@/pages/booking/PublicBooking"));
 const PatientPortal = lazy(() => import("@/pages/patientPortal/PatientPortal"));
 const PatientPortalLogin = lazy(() => import("@/pages/patientPortal/PatientPortalLogin"));
+const ReferrerPortal = lazy(() => import("@/pages/referrerPortal/ReferrerPortal"));
+const ReferringDoctorsPage = lazy(() => import("@/pages/referrerPortal/ReferringDoctorsPage"));
 const SelfCheckin = lazy(() => import("@/pages/checkin/SelfCheckin"));
 const RequestTrial = lazy(() => import("@/pages/subscription/RequestTrial"));
 const Trust = lazy(() => import("@/pages/Trust"));
@@ -174,6 +176,7 @@ function AppContent() {
             <Route path="/data-deletion" element={<DataDeletion />} />
             <Route path="/patient-portal/login" element={<PatientPortalLogin />} />
             <Route path="/patient-portal" element={<PatientPortal />} />
+            <Route path="/referrer-portal" element={<ReferrerPortal />} />
               <Route
                 element={
                   <ProtectedRoute>
@@ -208,6 +211,7 @@ function AppContent() {
               <Route path="/invoices/:id" element={<PermissionRoute><InvoiceDetail /></PermissionRoute>} />
               <Route path="/payments" element={<PermissionRoute><Payments /></PermissionRoute>} />
               <Route path="/session-packages" element={<PermissionRoute><SessionPackagesPage /></PermissionRoute>} />
+              <Route path="/referring-doctors" element={<PermissionRoute><ReferringDoctorsPage /></PermissionRoute>} />
               <Route path="/nutrition" element={<PermissionRoute><NutritionLibraryPage /></PermissionRoute>} />
               <Route path="/report-designer" element={<PermissionRoute><ReportDesignerPage /></PermissionRoute>} />
               <Route path="/treasury" element={<PermissionRoute><Treasury /></PermissionRoute>} />

@@ -205,6 +205,9 @@ describe("role-tuned sidebar (P4)", () => {
       "/physio/followups",
       "/physio/reports",
       "/queue",
+      // Referring doctors: external-doctor follow-up, clinical work gated
+      // on medical_records.view like the physio screens.
+      "/referring-doctors",
       "/reminders",
       // Report designer: letterhead/templates/loyalty rules, clinical
       // work gated on medical_records.view like the nutrition library.

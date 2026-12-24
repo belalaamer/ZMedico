@@ -177,6 +177,16 @@ export default function PatientPortal() {
         return;
       }
       if (stateError || !(state as any)?.active) {
+        // Same login surface: an external referring doctor lands here too
+        // and is routed to their own portal instead of a dead end.
+        if (!stateError) {
+          const { data: referrerState } = await supabase.rpc("referrer_portal_state" as any);
+          if (!active) return;
+          if ((referrerState as any)?.active) {
+            window.location.assign("/referrer-portal");
+            return;
+          }
+        }
         setBlocked(stateError ? "failed" : "inactive");
         toast.error(stateError
           ? (lang === "ar" ? "تعذر التحقق من الحساب. تحقق من الاتصال وأعد المحاولة." : "Could not verify your account. Check your connection and try again.")

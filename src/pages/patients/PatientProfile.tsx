@@ -30,6 +30,7 @@ import PatientFinancialCard from "./PatientFinancialCard";
 import PatientQuickActions from "./PatientQuickActions";
 import PatientDocumentsTab from "./PatientDocumentsTab";
 import PatientPortalCard from "./PatientPortalCard";
+import PatientReferralCard from "./PatientReferralCard";
 import { RecordPaymentDialog } from "../payments/RecordPaymentDialog";
 import { useAuthorization } from "@/lib/authz/useAuthorization";
 import PatientOverviewSnapshot from "./PatientOverviewSnapshot";
@@ -335,6 +336,9 @@ export default function PatientProfile() {
             <div className="mt-4">
               <PatientPortalCard patientId={patient.id} patientEmail={patient.email ?? null} />
             </div>
+          </Can>
+          <Can module="medical_records" action="view">
+            <PatientReferralCard patientId={patient.id} branchId={patient.branch_id ?? null} />
           </Can>
           {(insurer || patient.insurance_policy_number) && (
             <Card className="p-6 shadow-card mt-4">

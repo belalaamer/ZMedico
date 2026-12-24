@@ -78,11 +78,13 @@ it("leaves the remaining functions at the platform default instead of weakening 
   const off = [...declared.entries()].filter(([, value]) => value === false);
   // The 13 functions Production runs with verify_jwt = true must not gain a
   // `false` block: that would be a security-posture change smuggled into config.
+  // 14 since referrer-portal-account (phase 1, not deployed yet): it is
+  // staff-called with a real JWT and must stay at the verified default.
   const remaining = sourceDirs().filter((slug) => !off.some(([name]) => name === slug));
   for (const slug of remaining) {
     expect(declared.get(slug) ?? true, `[functions.${slug}] must stay verified`).toBe(true);
   }
-  expect(remaining.length).toBe(13);
+  expect(remaining.length).toBe(14);
 });
 
 it("documents why each declared function is exempt, in the file itself", () => {

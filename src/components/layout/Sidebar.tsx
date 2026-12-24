@@ -204,6 +204,7 @@ export function SidebarContent({ onNavigate }: { onNavigate?: () => void } = {})
         authz.can("medical_records.view") && { to: "/physio/dashboard", icon: BarChart3, label: lang === "ar" ? "لوحة العلاج الطبيعي" : "Physio Dashboard" },
         authz.can("medical_records.view") && { to: "/physio/reports", icon: FileText, label: lang === "ar" ? "التقارير" : "Reports" },
         authz.can("medical_records.view") && { to: "/physio/followups", icon: ListChecks, label: lang === "ar" ? "المتابعات" : "Follow-ups" },
+        authz.can("medical_records.view") && { to: "/referring-doctors", icon: Stethoscope, label: lang === "ar" ? "دكاترة الإحالة" : "Referring Doctors" },
       ].filter(Boolean) as NavItem[],
     },
     {

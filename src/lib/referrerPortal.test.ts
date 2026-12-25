@@ -191,6 +191,14 @@ describe("migration contract", () => {
     expect(sql).toContain("patient_referrals_active_uidx");
   });
 
+  it("compares attendance only with real physio_attendance enum values", () => {
+    // Production enum physio_attendance: scheduled, done, missed, cancelled.
+    // 'completed'/'attended' do not exist and broke referrer_portal_cases
+    // on first open (fixed in production 2026-12-25; repo must not drift).
+    expect(sql).toContain("ps.attendance = 'done'");
+    expect(sql).not.toMatch(/attendance[^;\n]*'(completed|attended)'/);
+  });
+
   it("sends nothing externally", () => {
     const code = sql.split("\n").filter((line) => !line.trim().startsWith("--")).join("\n").toLowerCase();
     expect(code).not.toContain("whatsapp");

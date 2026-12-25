@@ -344,7 +344,7 @@ begin
         select count(*) from public.physio_sessions ps
         join public.physio_cases pc on pc.id = ps.case_id
         where pc.patient_id = p.id and pc.deleted_at is null and ps.deleted_at is null
-          and ps.attendance in ('done', 'completed', 'attended')
+          and ps.attendance = 'done'
       ),
       'last_pain_level', (
         select ps.pain_level from public.physio_sessions ps

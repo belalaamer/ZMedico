@@ -126,6 +126,30 @@ describe("custom domain gateway", () => {
     expect(await english.text()).toContain('<html lang="en" dir="ltr" data-tenant-branded="true"');
   });
 
+  it("opens the partners front door on the partners sign-in, noindexed", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify([{ tenant_id: "tenant-1" }]), { status: 200, headers: { "Content-Type": "application/json" } }));
+    vi.stubGlobal("fetch", fetchMock);
+    const assetsFetch = vi.fn();
+
+    const response = await worker.fetch(new Request("https://partners.blitzphysio.com/?lang=ar", { method: "GET" }), testEnv({ fetch: assetsFetch } as unknown as Env["ASSETS"]));
+
+    expect(response.status).toBe(302);
+    expect(response.headers.get("Location")).toBe("https://partners.blitzphysio.com/referrer-portal/login?lang=ar");
+    expect(response.headers.get("X-Robots-Tag")).toBe("noindex, nofollow");
+    expect(assetsFetch).not.toHaveBeenCalled();
+  });
+
+  it("keeps the patient portal root on its existing entry, noindexed", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify([{ tenant_id: "tenant-1" }]), { status: 200, headers: { "Content-Type": "application/json" } }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const response = await worker.fetch(new Request("https://portal.blitzphysio.com/", { method: "GET" }), testEnv({ fetch: vi.fn() } as unknown as Env["ASSETS"]));
+
+    expect(response.status).toBe(302);
+    expect(response.headers.get("Location")).toBe("https://portal.blitzphysio.com/auth");
+    expect(response.headers.get("X-Robots-Tag")).toBe("noindex, nofollow");
+  });
+
   it("keeps the platform hostname on the public shell", async () => {
     const fetchMock = vi.fn();
     vi.stubGlobal("fetch", fetchMock);

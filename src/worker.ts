@@ -429,6 +429,10 @@ export default {
       return new Response(null, { status: 204, headers: { "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" } });
     }
     const isHtmlRequest = request.method === "GET" && (pathname === "/" || pathname === "/index.html" || !pathname.includes("."));
+    // Entry label of a tenant-owned hostname (app/portal/book/partners.…):
+    // each label is a different front door of the same tenant system.
+    const hostLabel = hostname.split(".")[0];
+    const noIndexHost = hostLabel === "app" || hostLabel === "portal" || hostLabel === "partners";
     const isPlatformHostname = PLATFORM_HOSTNAMES.has(hostname);
     // A platform hostname (the marketing site itself, on the apex or www) is
     // never a tenant's booking/app portal, even though "www" happens to also
@@ -445,10 +449,14 @@ export default {
       // marketing site. Redirect the browser so React Router also sees /auth.
       if (pathname === "/" || pathname === "/index.html") {
         const loginUrl = new URL(request.url);
-        loginUrl.pathname = "/auth";
+        // The partners front door (referring doctors) opens straight on its
+        // own sign-in, never the staff or patient one.
+        loginUrl.pathname = hostLabel === "partners" ? "/referrer-portal/login" : "/auth";
         // Keep the query: ?lang= carries the website language into the
         // portal/booking, and UTM parameters carry campaign attribution.
-        return Response.redirect(loginUrl.toString(), 302);
+        const redirectHeaders = new Headers({ Location: loginUrl.toString() });
+        if (noIndexHost) redirectHeaders.set("X-Robots-Tag", "noindex, nofollow");
+        return new Response(null, { status: 302, headers: redirectHeaders });
       }
       tenantBranding = await fetchTenantBranding(hostname);
     }
@@ -503,6 +511,7 @@ export default {
       applyBrowserSecurityHeaders(headers);
       if (isHtmlRequest) {
         headers.set("cache-control", "no-store, max-age=0");
+        if (noIndexHost) headers.set("X-Robots-Tag", "noindex, nofollow");
         if (tenantBranding && response.ok && contentType.includes("text/html")) {
           const langParam = url.searchParams.get("lang");
           const shell = injectTenantBranding(

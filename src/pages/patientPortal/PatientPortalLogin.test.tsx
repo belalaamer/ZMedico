@@ -42,4 +42,12 @@ describe("patient portal sign-in", () => {
     await waitFor(() => expect(api.error).toHaveBeenCalledWith("Enter your email or username and password"));
     expect(api.signIn).not.toHaveBeenCalled();
   });
+  it("partners variant names the partners portal and lands doctors in their portal", async () => {
+    render(<PatientPortalLogin variant="partners" />);
+    expect(screen.getByRole("heading", { name: "Partners Portal" })).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Email or username"), { target: { value: "doctor@example.invalid" } });
+    fireEvent.change(screen.getByLabelText("Password"), { target: { value: "secretpw" } });
+    fireEvent.click(screen.getByRole("button", { name: "Sign in to portal" }));
+    await waitFor(() => expect(api.nav).toHaveBeenCalledWith("/referrer-portal", { replace: true }));
+  });
 });

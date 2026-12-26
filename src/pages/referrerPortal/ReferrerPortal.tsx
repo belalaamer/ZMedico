@@ -65,7 +65,7 @@ export default function ReferrerPortal() {
   const [passwordSaving, setPasswordSaving] = useState(false);
 
   useEffect(() => {
-    if (!authLoading && !user) window.location.assign("/patient-portal/login");
+    if (!authLoading && !user) window.location.assign("/referrer-portal/login");
   }, [authLoading, user]);
 
   const loadCases = async () => {
@@ -151,7 +151,7 @@ export default function ReferrerPortal() {
     await loadCases();
   };
 
-  const logout = async () => { await signOut(); window.location.assign("/patient-portal/login"); };
+  const logout = async () => { await signOut(); window.location.assign("/referrer-portal/login"); };
 
   if (authLoading || !user || phase === "loading") {
     return <main className="min-h-dvh grid place-items-center text-muted-foreground">…</main>;

@@ -176,6 +176,7 @@ function AppContent() {
             <Route path="/data-deletion" element={<DataDeletion />} />
             <Route path="/patient-portal/login" element={<PatientPortalLogin />} />
             <Route path="/patient-portal" element={<PatientPortal />} />
+            <Route path="/referrer-portal/login" element={<PatientPortalLogin variant="partners" />} />
             <Route path="/referrer-portal" element={<ReferrerPortal />} />
               <Route
                 element={

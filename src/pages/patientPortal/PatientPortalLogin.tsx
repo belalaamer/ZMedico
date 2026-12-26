@@ -12,7 +12,14 @@ import { toast } from "sonner";
 import { identifierLoginErrorText, signInWithIdentifier } from "@/lib/signInWithIdentifier";
 import { isValidEmailAddress, requestPasswordRecovery } from "@/lib/passwordRecovery";
 
-export default function PatientPortalLogin() {
+// One sign-in screen, two front doors: the patient portal and the partners
+// portal (referring doctors on partners.<clinic-domain>). The variant only
+// changes the words and where a successful sign-in lands; account checks stay
+// server-side, so a patient account here still reaches no doctor data and a
+// doctor account on the patient door is routed to their own portal.
+export default function PatientPortalLogin({ variant = "patient" }: { variant?: "patient" | "partners" }) {
+  const partners = variant === "partners";
+  const homePath = partners ? "/referrer-portal" : "/patient-portal";
   const { lang, setLang, t } = useI18n();
   const { user, loading: authLoading } = useAuth();
   const nav = useNavigate();
@@ -26,7 +33,7 @@ export default function PatientPortalLogin() {
   const mounted = useRef(false);
 
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
-  useEffect(() => { if (!authLoading && user) nav("/patient-portal", { replace: true }); }, [authLoading, nav, user]);
+  useEffect(() => { if (!authLoading && user) nav(homePath, { replace: true }); }, [authLoading, homePath, nav, user]);
 
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -38,7 +45,7 @@ export default function PatientPortalLogin() {
     const { data, error } = await signInWithIdentifier(identifier, password);
     setLoading(false);
     if (error || !data.session) { toast.error(identifierLoginErrorText(error, lang, lang === "ar" ? "بيانات الدخول غير صحيحة أو لم يتم تفعيل الحساب" : "Invalid credentials or the account has not been activated")); return; }
-    nav("/patient-portal", { replace: true });
+    nav(homePath, { replace: true });
   };
 
   const sendRecovery = async (event: React.FormEvent) => {
@@ -66,7 +73,7 @@ export default function PatientPortalLogin() {
 
   return <main className="min-h-dvh grid place-items-center bg-muted/30 p-6" dir={lang === "ar" ? "rtl" : "ltr"}>
     <Card className="w-full max-w-md p-6 shadow-elegant">
-      <div className="text-center"><ShieldCheck className="mx-auto size-10 text-primary" /><h1 className="mt-3 text-2xl font-black">{lang === "ar" ? "بوابة المريض" : "Patient Portal"}</h1><p className="mt-1 text-sm text-muted-foreground">{lang === "ar" ? "ادخل للاطلاع على مواعيدك وجلساتك ومتابعتك" : "Sign in to view your appointments, sessions, and follow-up"}</p></div>
+      <div className="text-center"><ShieldCheck className="mx-auto size-10 text-primary" /><h1 className="mt-3 text-2xl font-black">{partners ? (lang === "ar" ? "بوابة الشركاء" : "Partners Portal") : (lang === "ar" ? "بوابة المريض" : "Patient Portal")}</h1><p className="mt-1 text-sm text-muted-foreground">{partners ? (lang === "ar" ? "ادخل لمتابعة حالاتك المحولة وجلساتها وتقدمها" : "Sign in to follow your referred cases, their sessions, and progress") : (lang === "ar" ? "ادخل للاطلاع على مواعيدك وجلساتك ومتابعتك" : "Sign in to view your appointments, sessions, and follow-up")}</p></div>
       <form onSubmit={submit} className="mt-6 space-y-4"><div className="space-y-2"><Label htmlFor="patient-portal-identifier">{lang === "ar" ? "البريد الإلكتروني أو اسم المستخدم" : "Email or username"}</Label><Input id="patient-portal-identifier" type="text" value={identifier} onChange={(event) => setIdentifier(event.target.value)} autoComplete="username" required /></div><div className="space-y-2"><Label htmlFor="patient-portal-password">{lang === "ar" ? "كلمة المرور" : "Password"}</Label><Input id="patient-portal-password" type="password" value={password} onChange={(event) => setPassword(event.target.value)} autoComplete="current-password" required /></div><Button type="submit" className="w-full gradient-primary text-primary-foreground" disabled={loading}><LogIn className="me-2 size-4" />{loading ? "…" : (lang === "ar" ? "دخول إلى البوابة" : "Sign in to portal")}</Button></form>
       <div className="mt-3 text-end">
         <button type="button" disabled={loading} className="text-xs text-primary hover:underline" onClick={() => setRecoveryOpen((open) => !open)} aria-expanded={recoveryOpen} aria-controls="patient-recovery-form">{t("forgotPassword")}</button>

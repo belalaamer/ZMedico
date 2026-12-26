@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
-import { Activity, CalendarDays, LogOut, MessageSquarePlus, Package, Search, ShieldCheck, Stethoscope } from "lucide-react";
+import { Activity, CalendarDays, KeyRound, LogOut, MessageSquarePlus, Package, Search, ShieldCheck, Stethoscope } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useI18n } from "@/contexts/I18nContext";
 import { useAuth } from "@/contexts/AuthContext";
 import { supabase } from "@/integrations/supabase/client";
@@ -18,6 +19,7 @@ import {
   scopeReferrerCases,
   totalUnreadNotes,
   validateNoteBody,
+  validatePasswordChange,
   type ReferrerCaseFilter,
   type ReferrerCaseSummary,
   type ReferrerGoal,
@@ -63,6 +65,11 @@ export default function ReferrerPortal() {
   const [noteSaving, setNoteSaving] = useState(false);
   const [newPassword, setNewPassword] = useState("");
   const [passwordSaving, setPasswordSaving] = useState(false);
+  const [changeOpen, setChangeOpen] = useState(false);
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [changeNewPassword, setChangeNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [changeSaving, setChangeSaving] = useState(false);
 
   useEffect(() => {
     if (!authLoading && !user) window.location.assign("/referrer-portal/login");
@@ -151,6 +158,38 @@ export default function ReferrerPortal() {
     await loadCases();
   };
 
+
+  const changePassword = async (event: React.FormEvent) => {
+    event.preventDefault();
+    const invalid = validatePasswordChange({ current: currentPassword, next: changeNewPassword, confirm: confirmPassword });
+    if (invalid) {
+      toast.error({
+        current_required: ar ? "اكتب كلمة المرور الحالية" : "Enter your current password",
+        too_short: ar ? "كلمة المرور الجديدة يجب ألا تقل عن 8 أحرف" : "New password must be at least 8 characters",
+        needs_letter_and_number: ar ? "كلمة المرور الجديدة لازم فيها حروف وأرقام" : "New password needs letters and numbers",
+        confirm_mismatch: ar ? "تأكيد كلمة المرور مش مطابق" : "Password confirmation does not match",
+        same_as_current: ar ? "كلمة المرور الجديدة لازم تختلف عن الحالية" : "New password must differ from the current one",
+      }[invalid]);
+      return;
+    }
+    if (!user?.email) { toast.error(ar ? "تعذر تغيير كلمة المرور، أعد المحاولة" : "Could not change the password, please retry"); return; }
+    setChangeSaving(true);
+    const { error: verifyError } = await supabase.auth.signInWithPassword({ email: user.email, password: currentPassword });
+    if (verifyError) {
+      setChangeSaving(false);
+      toast.error(ar ? "كلمة المرور الحالية غير صحيحة" : "Current password is incorrect");
+      return;
+    }
+    const { error } = await supabase.auth.updateUser({ password: changeNewPassword });
+    setChangeSaving(false);
+    if (error) { toast.error(ar ? "تعذر تغيير كلمة المرور، جرّب كلمة أقوى وأعد المحاولة" : "Could not change the password; try a stronger one and retry"); return; }
+    setCurrentPassword("");
+    setChangeNewPassword("");
+    setConfirmPassword("");
+    setChangeOpen(false);
+    toast.success(ar ? "اتغيرت كلمة المرور بنجاح" : "Password changed successfully");
+  };
+
   const logout = async () => { await signOut(); window.location.assign("/referrer-portal/login"); };
 
   if (authLoading || !user || phase === "loading") {
@@ -217,6 +256,9 @@ export default function ReferrerPortal() {
           <div className="flex shrink-0 flex-wrap items-center gap-2">
             {unread > 0 && <Badge>{ar ? `${unread} ملحوظة جديدة من الفريق` : `${unread} new team notes`}</Badge>}
             <Button variant="outline" size="sm" onClick={() => setLang(ar ? "en" : "ar")}>{ar ? "English" : "العربية"}</Button>
+            <Button variant="outline" size="sm" onClick={() => setChangeOpen(true)}>
+              <KeyRound className="me-2 size-4" />{ar ? "تغيير كلمة المرور" : "Change password"}
+            </Button>
             <Button variant="ghost" size="icon" onClick={logout} aria-label={ar ? "تسجيل الخروج" : "Sign out"}><LogOut className="size-4" /></Button>
           </div>
         </header>
@@ -403,6 +445,30 @@ export default function ReferrerPortal() {
             </div>
           </div>
         )}
+
+        <Dialog open={changeOpen} onOpenChange={setChangeOpen}>
+          <DialogContent className="max-w-md w-[calc(100vw-2rem)] sm:w-full" dir={ar ? "rtl" : "ltr"}>
+            <DialogHeader>
+              <DialogTitle>{ar ? "تغيير كلمة المرور" : "Change password"}</DialogTitle>
+            </DialogHeader>
+            <form onSubmit={changePassword} className="space-y-3">
+              <input type="password" value={currentPassword} onChange={(e) => setCurrentPassword(e.target.value)} required
+                placeholder={ar ? "كلمة المرور الحالية" : "Current password"} autoComplete="current-password"
+                className="h-10 w-full rounded-md border bg-background px-3 text-sm" />
+              <input type="password" value={changeNewPassword} onChange={(e) => setChangeNewPassword(e.target.value)} required minLength={8}
+                placeholder={ar ? "كلمة مرور جديدة" : "New password"} autoComplete="new-password"
+                className="h-10 w-full rounded-md border bg-background px-3 text-sm" />
+              <input type="password" value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} required minLength={8}
+                placeholder={ar ? "تأكيد كلمة المرور الجديدة" : "Confirm new password"} autoComplete="new-password"
+                className="h-10 w-full rounded-md border bg-background px-3 text-sm" />
+              <p className="text-xs text-muted-foreground">{ar ? "8 أحرف على الأقل، وفيها حروف وأرقام." : "At least 8 characters, with letters and numbers."}</p>
+              <DialogFooter>
+                <Button type="button" variant="outline" onClick={() => setChangeOpen(false)}>{ar ? "إلغاء" : "Cancel"}</Button>
+                <Button type="submit" disabled={changeSaving}>{changeSaving ? "…" : (ar ? "تغيير كلمة المرور" : "Change password")}</Button>
+              </DialogFooter>
+            </form>
+          </DialogContent>
+        </Dialog>
         <p className="text-center text-xs text-muted-foreground">
           {ar ? "البوابة دي بتعرض حالاتك المحولة بس، من غير أي أسعار أو فواتير." : "This portal shows only your referred cases, with no prices or invoices."}
         </p>

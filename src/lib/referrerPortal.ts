@@ -176,6 +176,27 @@ export function packageBalanceState(
   return "active";
 }
 
+export type PasswordChangeError =
+  | "current_required"
+  | "too_short"
+  | "needs_letter_and_number"
+  | "confirm_mismatch"
+  | "same_as_current";
+
+/** Self-service password change inside the partners portal. */
+export function validatePasswordChange(input: {
+  current: string;
+  next: string;
+  confirm: string;
+}): PasswordChangeError | null {
+  if (!input.current) return "current_required";
+  if (input.next.length < 8) return "too_short";
+  if (!/[A-Za-z]/.test(input.next) || !/[0-9]/.test(input.next)) return "needs_letter_and_number";
+  if (input.next !== input.confirm) return "confirm_mismatch";
+  if (input.next === input.current) return "same_as_current";
+  return null;
+}
+
 export function validateReferringDoctorInput(input: {
   name_ar: string;
   name_en: string;

@@ -9,6 +9,7 @@ import {
   scopeReferrerCases,
   totalUnreadNotes,
   validateNoteBody,
+  validatePasswordChange,
   validateReferringDoctorInput,
   type ReferrerCaseSummary,
   type ReferrerGoal,
@@ -114,6 +115,18 @@ describe("notes and doctor input validation", () => {
     expect(validateReferringDoctorInput({ name_ar: "دكتور تجريبي", name_en: "", email: "bad" })).toBe("email_invalid");
     expect(validateReferringDoctorInput({ name_ar: "دكتور تجريبي", name_en: "", email: "demo@example.com" })).toBeNull();
     expect(validateReferringDoctorInput({ name_ar: "", name_en: "Demo Doctor", email: "" })).toBeNull();
+  });
+});
+
+describe("self-service password change", () => {
+  it("requires the current password and a strong, confirmed, different new one", () => {
+    expect(validatePasswordChange({ current: "", next: "Newpass123", confirm: "Newpass123" })).toBe("current_required");
+    expect(validatePasswordChange({ current: "Old12345", next: "Ab1", confirm: "Ab1" })).toBe("too_short");
+    expect(validatePasswordChange({ current: "Old12345", next: "onlyletters", confirm: "onlyletters" })).toBe("needs_letter_and_number");
+    expect(validatePasswordChange({ current: "Old12345", next: "12345678", confirm: "12345678" })).toBe("needs_letter_and_number");
+    expect(validatePasswordChange({ current: "Old12345", next: "Newpass123", confirm: "Newpass124" })).toBe("confirm_mismatch");
+    expect(validatePasswordChange({ current: "Same1234", next: "Same1234", confirm: "Same1234" })).toBe("same_as_current");
+    expect(validatePasswordChange({ current: "Old12345", next: "Newpass123", confirm: "Newpass123" })).toBeNull();
   });
 });
 

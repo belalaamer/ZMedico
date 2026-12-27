@@ -18,6 +18,7 @@ import {
   AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Label } from "@/components/ui/label";
+import { Checkbox } from "@/components/ui/checkbox";
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select";
@@ -79,14 +80,19 @@ type StaffLink = StaffAccountSnapshot & { branch_id: string | null; employee_id:
 // role delete/insert, optional staff_profiles branch upsert, employee_id
 // generation, and audit_logs write inside a single transaction. The
 // legacy client-side audit helper was removed with those writes.
-async function assignUserRole(
+// One account may hold several roles at once (e.g. clinic manager who is
+// also a doctor): user_roles is unique(user_id, role) and every permission
+// check is has_role() existence. The edit dialog therefore saves the full
+// role set through settings_assign_user_roles; the old single-role RPC
+// deleted all rows and inserted one, silently dropping extra roles.
+async function assignUserRoles(
   targetUserId: string,
-  newRole: Role | null,
+  newRoles: Role[],
   branchId: string | null,
 ): Promise<{ error: { message: string } | null }> {
-  const { error } = await (supabase as any).rpc("settings_assign_user_role", {
+  const { error } = await (supabase as any).rpc("settings_assign_user_roles", {
     _target_user_id: targetUserId,
-    _new_role: newRole,
+    _new_roles: newRoles,
     _branch_id: branchId,
   });
   return { error: error ? { message: error.message } : null };
@@ -159,7 +165,7 @@ export default function UserManagement() {
   const [resetInfo, setResetInfo] = useState<{ email: string; password: string } | null>(null);
   // Edit-user dialog state
   const [editTarget, setEditTarget] = useState<any | null>(null);
-  const [eRole, setERole] = useState<Role>("receptionist");
+  const [eRoles, setERoles] = useState<Role[]>(["receptionist"]);
   const [eBranch, setEBranch] = useState<string>("");
   const [savingEdit, setSavingEdit] = useState(false);
   const [unlinkTarget, setUnlinkTarget] = useState<any | null>(null);
@@ -212,21 +218,26 @@ export default function UserManagement() {
   };
 
   const openEdit = (u: any) => {
-    const current = (roles[u.id] ?? [])[0] as Role | undefined;
-    setERole((current as Role) ?? "receptionist");
+    const current = (roles[u.id] ?? []).filter((r): r is Role =>
+      (ROLES as readonly string[]).includes(r));
+    setERoles(current.length > 0 ? current : ["receptionist"]);
     setEBranch(staffLinks[u.id]?.branch_id ?? "");
     setEditTarget(u);
   };
 
   const saveEdit = async () => {
     if (!editTarget) return;
-    if (ROLES_REQUIRING_BRANCH.includes(eRole) && !eBranch) {
+    if (eRoles.length === 0) {
+      toast.error(lang === "ar" ? "اختر دوراً واحداً على الأقل" : "Select at least one role");
+      return;
+    }
+    if (eRoles.some((r) => ROLES_REQUIRING_BRANCH.includes(r)) && !eBranch) {
       toast.error(lang === "ar" ? "يجب اختيار فرع لهذا الدور" : "Branch is required for this role");
       return;
     }
     setSavingEdit(true);
     // Atomic: role + optional branch/employee upsert + audit in one call.
-    const r = await assignUserRole(editTarget.id, eRole, eBranch || null);
+    const r = await assignUserRoles(editTarget.id, eRoles, eBranch || null);
     setSavingEdit(false);
     if (r.error) { toast.error(r.error.message); return; }
     toast.success(lang === "ar" ? "تم تحديث الصلاحيات" : "Permissions updated");
@@ -1076,20 +1087,25 @@ export default function UserManagement() {
             </DialogHeader>
             <div className="space-y-4">
               <div className="space-y-2">
-                <Label>{lang === "ar" ? "الدور" : "Role"}</Label>
-                <Select value={eRole} onValueChange={(v) => setERole(v as Role)}>
-                  <SelectTrigger><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    {visibleRoleOptions.map((r) => (
-                      <SelectItem key={r} value={r}>{roleLabel(r, lang)}</SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                <Label>{lang === "ar" ? "الأدوار (يمكن اختيار أكثر من دور)" : "Roles (more than one may be selected)"}</Label>
+                <div className="grid grid-cols-2 gap-2">
+                  {visibleRoleOptions.map((r) => (
+                    <label key={r} className="flex items-center gap-2 text-sm">
+                      <Checkbox
+                        checked={eRoles.includes(r)}
+                        onCheckedChange={(checked) =>
+                          setERoles((prev) =>
+                            checked ? [...prev, r] : prev.filter((x) => x !== r))}
+                      />
+                      {roleLabel(r, lang)}
+                    </label>
+                  ))}
+                </div>
               </div>
               <div className="space-y-2">
                 <Label>
                   {lang === "ar" ? "الفرع" : "Branch"}
-                  {ROLES_REQUIRING_BRANCH.includes(eRole) && (lang === "ar" ? " (مطلوب لهذا الدور)" : " (required for this role)")}
+                  {eRoles.some((r) => ROLES_REQUIRING_BRANCH.includes(r)) && (lang === "ar" ? " (مطلوب لهذه الأدوار)" : " (required for these roles)")}
                 </Label>
                 <Select value={eBranch} onValueChange={setEBranch}>
                   <SelectTrigger><SelectValue placeholder={lang === "ar" ? "اختر فرعاً" : "Select a branch"} /></SelectTrigger>

@@ -85,13 +85,19 @@ async function runDelete(caller: string[] | "error", target: string[] | "error")
   return { response, body: await response.json(), deleteUser };
 }
 
-async function runReset(caller: string[] | "error", target: string[] | "error") {
+async function runReset(
+  caller: string[] | "error",
+  target: string[] | "error",
+  branches: Record<string, string[]> = {},
+) {
   let handler!: (request: Request) => Promise<Response>;
   const updateUserById = vi.fn(async () => ({ error: null }));
   const service = {
     from: () => ({
       select: (columns: string) => ({
-        eq: async (column: string, value: string) => columns === "role" ? roleResult(value === "actor" ? caller : target) : { data: [], error: null },
+        eq: async (column: string, value: string) => columns === "role"
+          ? roleResult(value === "actor" ? caller : target)
+          : { data: (branches[value] ?? []).map((branch_id) => ({ branch_id })), error: null },
       }),
     }),
     auth: { admin: { getUserById: async () => ({ data: { user: { email: "target@example.invalid" } }, error: null }), updateUserById } },
@@ -174,5 +180,31 @@ describe("admin Edge role gates read user_roles directly", () => {
     const result = await runReset(["system_owner"], []);
     expect(result.response.status).toBe(200);
     expect(result.updateUserById).toHaveBeenCalledOnce();
+  });
+
+  it("denies a password reset to a caller who is neither admin nor system_owner", async () => {
+    const result = await runReset(["doctor"], ["receptionist"], { actor: ["branch-1"], target: ["branch-1"] });
+    expect(result.response.status).toBe(403);
+    expect(result.body).toEqual({ error: "Forbidden: admin only" });
+    expect(result.updateUserById).not.toHaveBeenCalled();
+  });
+
+  it("lets an admin reset a user inside their own branch scope", async () => {
+    const result = await runReset(["admin"], ["doctor"], { actor: ["branch-1"], target: ["branch-1"] });
+    expect(result.response.status).toBe(200);
+    expect(result.updateUserById).toHaveBeenCalledOnce();
+  });
+
+  it("denies an admin resetting a user outside their branch scope", async () => {
+    const result = await runReset(["admin"], ["doctor"], { actor: ["branch-1"], target: ["branch-2"] });
+    expect(result.response.status).toBe(403);
+    expect(result.body).toEqual({ error: "Target user is outside your branch scope" });
+    expect(result.updateUserById).not.toHaveBeenCalled();
+  });
+
+  it("shows the reset action in User Management", () => {
+    const source = readFileSync("src/pages/settings/UserManagement.tsx", "utf8");
+    expect(source).toContain("const ADMIN_PASSWORD_RESET_ENABLED = true;");
+    expect(source).toContain("إعادة تعيين كلمة المرور");
   });
 });

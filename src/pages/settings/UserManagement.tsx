@@ -41,7 +41,11 @@ import {notConfirmedCopy, rowsWritten} from '@/lib/writeOutcome';
 import {MIN_STAFF_PASSWORD_LENGTH, staffPasswordMinimumCopy, staffPasswordTooShort, staffPasswordTooShortCopy} from '@/lib/staffPassword';
 
 const ROLES = ["system_owner", "admin", "manager", "doctor", "nurse", "receptionist", "accountant", "hr"] as const;
-const ADMIN_PASSWORD_RESET_ENABLED = false;
+// Enabled 2026-12-27 at the clinic owner's request. The admin-reset-password
+// Edge Function enforces the real gate server-side: caller must hold admin or
+// system_owner, a plain admin may only reset users inside their own branch
+// scope, and only a system_owner may reset another system_owner.
+const ADMIN_PASSWORD_RESET_ENABLED = true;
 type Role = typeof ROLES[number];
 
 // RBAC-05 fix: the admin-create-user edge function requires branch_id for

@@ -1,7 +1,9 @@
 /* ZMedico service worker: installability without caching clinical data.
    Navigations and APIs are network-first/network-only. Only immutable,
    content-hashed build assets and the public app icons may be cached. */
-const CACHE = "zmedico-shell-v1";
+// v2: tenant hostnames now serve their own manifest/favicon; purge the
+// platform-branded copies v1 cached on clinic origins.
+const CACHE = "zmedico-shell-v2";
 const STATIC_PATHS = new Set(["/manifest.webmanifest", "/icon.svg", "/favicon.ico"]);
 
 self.addEventListener("install", (event) => {

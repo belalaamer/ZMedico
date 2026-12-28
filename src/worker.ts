@@ -199,18 +199,52 @@ function safeBrandUrl(value: unknown): string | null {
 // and the branding row itself for React to start from. Without this the
 // shell paints ZMedico purple and only recolours once React mounts and the
 // branding RPC returns — the visible flash on app/portal/book hostnames.
-function injectTenantBranding(html: string, branding: TenantBrandingRow, lang: "ar" | "en" | null): string {
+function replaceMetaContent(html: string, attr: "name" | "property", key: string, value: string): string {
+  const pattern = new RegExp(`<meta ${attr}="${key}" content="[^"]*"\\s*/?>`, "i");
+  const tag = `<meta ${attr}="${key}" content="${escapeHtml(value)}" />`;
+  return pattern.test(html) ? html.replace(pattern, tag) : html.replace("</head>", `${tag}</head>`);
+}
+
+function removeMeta(html: string, attr: "name" | "property", key: string): string {
+  return html.replace(new RegExp(`<meta ${attr}="${key}" content="[^"]*"\\s*/?>`, "i"), "");
+}
+
+// The tenant's own icon, preferring the dedicated favicon and falling back
+// to the logo: a clinic that uploaded only a logo must not keep showing the
+// platform "Z" in tabs and search results.
+function tenantIconUrl(branding: TenantBrandingRow): string | null {
+  if (branding.favicon_source !== "zmedico") {
+    const favicon = safeBrandUrl(branding.favicon_url);
+    if (favicon) return favicon;
+  }
+  return branding.logo_source === "zmedico" ? null : safeBrandUrl(branding.logo_url);
+}
+
+function tenantDisplayName(branding: TenantBrandingRow, lang: "ar" | "en" | null): string {
+  const localizedName = lang === "ar"
+    ? (typeof branding.tenant_name_ar === "string" && branding.tenant_name_ar.trim() ? branding.tenant_name_ar : branding.display_name)
+    : (typeof branding.tenant_name_en === "string" && branding.tenant_name_en.trim() ? branding.tenant_name_en : branding.display_name);
+  return branding.display_name_source === "zmedico"
+    ? "ZMedico"
+    : (typeof localizedName === "string" && localizedName.trim() ? localizedName.trim().slice(0, 120) : "ZMedico");
+}
+
+function tenantDescription(displayName: string, lang: "ar" | "en" | null): string {
+  return lang === "ar"
+    ? `${displayName} — حجز المواعيد أونلاين وبوابة المريض.`
+    : `${displayName} — online appointment booking and patient portal.`;
+}
+
+function injectTenantBranding(html: string, branding: TenantBrandingRow, lang: "ar" | "en" | null, pageUrl: string): string {
   const tenantColors = branding.colors_source !== "zmedico";
   const primary = tenantColors ? brandColor(branding.primary_color, ZMEDICO_BRAND_DEFAULTS.primary) : ZMEDICO_BRAND_DEFAULTS.primary;
   const secondary = tenantColors ? brandColor(branding.secondary_color, ZMEDICO_BRAND_DEFAULTS.secondary) : ZMEDICO_BRAND_DEFAULTS.secondary;
   const accent = tenantColors ? brandColor(branding.accent_color, ZMEDICO_BRAND_DEFAULTS.accent) : ZMEDICO_BRAND_DEFAULTS.accent;
-  const localizedName = lang === "ar"
-    ? (typeof branding.tenant_name_ar === "string" && branding.tenant_name_ar.trim() ? branding.tenant_name_ar : branding.display_name)
-    : (typeof branding.tenant_name_en === "string" && branding.tenant_name_en.trim() ? branding.tenant_name_en : branding.display_name);
-  const displayName = branding.display_name_source === "zmedico"
-    ? "ZMedico"
-    : (typeof localizedName === "string" && localizedName.trim() ? localizedName.trim().slice(0, 120) : "ZMedico");
-  const favicon = branding.favicon_source === "zmedico" ? null : safeBrandUrl(branding.favicon_url);
+  const displayName = tenantDisplayName(branding, lang);
+  const tenantNamed = branding.display_name_source !== "zmedico";
+  const favicon = tenantIconUrl(branding);
+  const logo = branding.logo_source === "zmedico" ? null : safeBrandUrl(branding.logo_url);
+  const socialImage = logo ?? favicon;
 
   const variables: string[] = [];
   for (const [name, colour] of [["primary", primary], ["secondary", secondary], ["accent", accent]] as const) {
@@ -237,8 +271,37 @@ function injectTenantBranding(html: string, branding: TenantBrandingRow, lang: "
   if (favicon) {
     out = out.replace(/<link rel="icon"[^>]*>/i,
       `<link rel="icon" data-tenant-favicon="true" href="${escapeHtml(favicon)}" />`);
+    out = out.replace(/<link rel="apple-touch-icon"[^>]*>/i,
+      `<link rel="apple-touch-icon" href="${escapeHtml(favicon)}" />`);
+  } else if (tenantNamed) {
+    // No tenant icon uploaded: drop the platform icon links rather than
+    // presenting the ZMedico "Z" as this clinic's favicon.
+    out = out.replace(/<link rel="icon"[^>]*>/i, "");
+    out = out.replace(/<link rel="apple-touch-icon"[^>]*>/i, "");
   }
   out = out.replace(/<title>[^<]*<\/title>/i, `<title>${escapeHtml(displayName)}</title>`);
+  // Everything a crawler or chat preview reads must carry the clinic, not
+  // the platform marketing copy baked into the static shell: this is the
+  // text search engines indexed for book.<clinic> while the title already
+  // said the clinic's name.
+  if (tenantNamed) {
+    const description = tenantDescription(displayName, lang);
+    out = replaceMetaContent(out, "name", "description", description);
+    out = replaceMetaContent(out, "name", "author", displayName);
+    out = replaceMetaContent(out, "property", "og:site_name", displayName);
+    out = replaceMetaContent(out, "property", "og:title", displayName);
+    out = replaceMetaContent(out, "property", "og:description", description);
+    out = replaceMetaContent(out, "name", "twitter:title", displayName);
+    out = replaceMetaContent(out, "name", "twitter:description", description);
+    if (socialImage) {
+      out = replaceMetaContent(out, "property", "og:image", socialImage);
+      out = replaceMetaContent(out, "name", "twitter:image", socialImage);
+    } else {
+      out = removeMeta(out, "property", "og:image");
+      out = removeMeta(out, "name", "twitter:image");
+    }
+  }
+  out = replaceMetaContent(out, "property", "og:url", pageUrl);
   const brandingJson = JSON.stringify(branding)
     .replace(/</g, "\\u003c").replace(/>/g, "\\u003e").replace(/&/g, "\\u0026")
     .replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029");
@@ -441,6 +504,44 @@ export default {
     // and gets a 404 instead of the site.
     const providerSubdomain = !isPlatformHostname && isProviderSubdomainHost(hostname);
     const customTenantHostname = !isPlatformHostname && !hostname.endsWith(".workers.dev");
+    // Installability identity on a tenant hostname: the static manifest and
+    // favicon carry the platform name/icon, so serve the clinic's own (or
+    // nothing) instead. Platform hostnames keep the static assets.
+    if (request.method === "GET" && customTenantHostname
+      && (pathname === "/manifest.webmanifest" || pathname === "/favicon.ico")) {
+      if (!(await hasActiveTenantDomain(hostname))) {
+        return new Response("Tenant domain is not active", { status: 404, headers: { "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" } });
+      }
+      const branding = await fetchTenantBranding(hostname);
+      const icon = branding ? tenantIconUrl(branding) : null;
+      if (pathname === "/favicon.ico") {
+        // Crawlers fall back to /favicon.ico when the shell icon is absent;
+        // never answer a clinic hostname with the platform "Z".
+        return icon
+          ? new Response(null, { status: 302, headers: { Location: icon, "Cache-Control": "no-store" } })
+          : new Response("Not found", { status: 404, headers: { "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" } });
+      }
+      const displayName = branding ? tenantDisplayName(branding, null) : "ZMedico";
+      const tenantNamed = branding?.display_name_source !== "zmedico";
+      const manifest = {
+        name: displayName,
+        short_name: displayName.slice(0, 30),
+        description: tenantNamed ? tenantDescription(displayName, null) : undefined,
+        id: "/",
+        start_url: "/",
+        scope: "/",
+        display: "standalone",
+        background_color: "#ffffff",
+        theme_color: branding && branding.colors_source !== "zmedico"
+          ? brandColor(branding.primary_color, ZMEDICO_BRAND_DEFAULTS.primary)
+          : ZMEDICO_BRAND_DEFAULTS.primary,
+        icons: icon ? [{ src: icon, sizes: "any", purpose: "any" }] : [],
+      };
+      return new Response(JSON.stringify(manifest), {
+        status: 200,
+        headers: { "Content-Type": "application/manifest+json", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" },
+      });
+    }
     let tenantBranding: TenantBrandingRow | null = null;
     if (isHtmlRequest && (providerSubdomain || customTenantHostname)) {
       const active = await hasActiveTenantDomain(hostname);
@@ -518,6 +619,7 @@ export default {
             await response.text(),
             tenantBranding,
             langParam === "ar" || langParam === "en" ? langParam : null,
+            `${url.origin}${url.pathname}`,
           );
           headers.delete("content-length");
           headers.delete("etag");

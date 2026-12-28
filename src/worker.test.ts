@@ -105,7 +105,16 @@ describe("custom domain gateway", () => {
     vi.stubGlobal("fetch", fetchMock);
     const shell = '<!doctype html><html lang="en"><head><meta name="theme-color" content="#3a1a5e" />'
       + '<meta name="apple-mobile-web-app-title" content="ZMedico" /><link rel="icon" type="image/x-icon" href="/favicon.ico" />'
-      + '<title>ZMedico</title></head><body><div id="root"></div></body></html>';
+      + '<link rel="manifest" href="/manifest.webmanifest" /><link rel="apple-touch-icon" href="/icon.svg" />'
+      + '<title>ZMedico</title>'
+      + '<meta name="description" content="ZMedico is an all-in-one clinic management system">'
+      + '<meta name="author" content="ZMedico" />'
+      + '<meta property="og:site_name" content="ZMedico" /><meta property="og:url" content="https://zmedico.com/" />'
+      + '<meta property="og:title" content="ZMedico"><meta property="og:description" content="ZMedico is an all-in-one clinic management system">'
+      + '<meta property="og:image" content="https://zmedico.com/og-image.png">'
+      + '<meta name="twitter:title" content="ZMedico"><meta name="twitter:description" content="ZMedico is an all-in-one clinic management system">'
+      + '<meta name="twitter:image" content="https://zmedico.com/og-image.png">'
+      + '</head><body><div id="root"></div></body></html>';
     const assetsFetch = vi.fn().mockResolvedValue(new Response(shell, { status: 200, headers: { "Content-Type": "text/html" } }));
 
     const arabic = await worker.fetch(new Request("https://portal.blitzphysio.com/patient-portal/login?lang=ar"), testEnv({ fetch: assetsFetch } as unknown as Env["ASSETS"]));
@@ -120,6 +129,18 @@ describe("custom domain gateway", () => {
     expect(arabicHtml).toContain('href="https://blitzphysio.com/assets/logo_dark.png"');
     expect(arabicHtml).toContain("window.__ZMEDICO_TENANT_BRANDING__=");
     expect(arabicHtml).not.toContain("#3a1a5e");
+    // Crawler/social metadata carries the clinic, never platform marketing.
+    expect(arabicHtml).toContain('<meta name="description" content="Blitz Physio — حجز المواعيد أونلاين وبوابة المريض." />');
+    expect(arabicHtml).toContain('<meta property="og:site_name" content="Blitz Physio" />');
+    expect(arabicHtml).toContain('<meta property="og:url" content="https://portal.blitzphysio.com/patient-portal/login" />');
+    expect(arabicHtml).toContain('<meta property="og:title" content="Blitz Physio" />');
+    expect(arabicHtml).toContain('<meta property="og:image" content="https://blitzphysio.com/assets/logo_dark.png" />');
+    expect(arabicHtml).toContain('<meta name="twitter:title" content="Blitz Physio" />');
+    expect(arabicHtml).toContain('<link rel="apple-touch-icon" href="https://blitzphysio.com/assets/logo_dark.png" />');
+    expect(arabicHtml).not.toContain("all-in-one clinic management");
+    expect(arabicHtml).not.toContain("https://zmedico.com/og-image.png");
+    expect(arabicHtml).not.toContain('href="/favicon.ico"');
+    expect(arabicHtml).not.toContain('href="/icon.svg"');
 
     assetsFetch.mockResolvedValue(new Response(shell, { status: 200, headers: { "Content-Type": "text/html" } }));
     const english = await worker.fetch(new Request("https://book.blitzphysio.com/book?tenant=blitz-physio&lang=en"), testEnv({ fetch: assetsFetch } as unknown as Env["ASSETS"]));
@@ -137,6 +158,78 @@ describe("custom domain gateway", () => {
     expect(response.headers.get("Location")).toBe("https://partners.blitzphysio.com/referrer-portal/login?lang=ar");
     expect(response.headers.get("X-Robots-Tag")).toBe("noindex, nofollow");
     expect(assetsFetch).not.toHaveBeenCalled();
+  });
+
+  it("serves the clinic manifest and favicon on a tenant hostname, 404s unknown hosts, and leaves the platform assets alone", async () => {
+    const branding = [{
+      tenant_id: "tenant-1", display_name: "Blitz Physio", tenant_name_en: "Blitz Physio", tenant_name_ar: "Blitz Physio",
+      logo_url: "https://blitzphysio.com/assets/logo_dark.png", favicon_url: null,
+      primary_color: "#0D1520", secondary_color: "#155A87", accent_color: "#D6A24A", show_powered_by: false,
+      display_name_source: "tenant", logo_source: "tenant", favicon_source: "zmedico", colors_source: "tenant",
+    }];
+    const fetchMock = vi.fn(async (input: string, init?: RequestInit) => {
+      const hostname = JSON.parse(String(init?.body ?? "{}"))._hostname as string;
+      if (hostname === "unknown.example.com") {
+        return new Response("[]", { status: 200, headers: { "Content-Type": "application/json" } });
+      }
+      return new Response(
+        JSON.stringify(String(input).includes("get_public_tenant_branding") ? branding : [{ tenant_id: "tenant-1" }]),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      );
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const assetsFetch = vi.fn().mockResolvedValue(new Response('{"name":"ZMedico"}', { status: 200, headers: { "Content-Type": "application/manifest+json" } }));
+    const env = testEnv({ fetch: assetsFetch } as unknown as Env["ASSETS"]);
+
+    const manifest = await worker.fetch(new Request("https://book.blitzphysio.com/manifest.webmanifest"), env);
+    expect(manifest.status).toBe(200);
+    const manifestJson = await manifest.json() as { name: string; theme_color: string; icons: { src: string }[] };
+    expect(manifestJson.name).toBe("Blitz Physio");
+    expect(manifestJson.theme_color).toBe("#0D1520");
+    // Logo stands in as the icon when no dedicated favicon was uploaded.
+    expect(manifestJson.icons[0]?.src).toBe("https://blitzphysio.com/assets/logo_dark.png");
+
+    const favicon = await worker.fetch(new Request("https://book.blitzphysio.com/favicon.ico"), env);
+    expect(favicon.status).toBe(302);
+    expect(favicon.headers.get("Location")).toBe("https://blitzphysio.com/assets/logo_dark.png");
+
+    for (const path of ["/manifest.webmanifest", "/favicon.ico"]) {
+      const unknown = await worker.fetch(new Request(`https://unknown.example.com${path}`), env);
+      expect(unknown.status).toBe(404);
+    }
+    expect(assetsFetch).not.toHaveBeenCalled();
+
+    const platform = await worker.fetch(new Request("https://zmedico.com/manifest.webmanifest"), env);
+    expect(platform.status).toBe(200);
+    expect(await platform.text()).toContain('"name":"ZMedico"');
+    expect(assetsFetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("drops platform icon and social image links when the clinic uploaded none", async () => {
+    const branding = [{
+      tenant_id: "tenant-1", display_name: "Blitz Physio", tenant_name_en: "Blitz Physio", tenant_name_ar: "Blitz Physio",
+      logo_url: null, favicon_url: null,
+      primary_color: "#0D1520", secondary_color: "#155A87", accent_color: "#D6A24A", show_powered_by: false,
+      display_name_source: "tenant", logo_source: "zmedico", favicon_source: "zmedico", colors_source: "tenant",
+    }];
+    vi.stubGlobal("fetch", vi.fn(async (input: string) => new Response(
+      JSON.stringify(String(input).includes("get_public_tenant_branding") ? branding : [{ tenant_id: "tenant-1" }]),
+      { status: 200, headers: { "Content-Type": "application/json" } },
+    )));
+    const shell = '<!doctype html><html lang="en"><head><meta name="theme-color" content="#3a1a5e" />'
+      + '<meta name="apple-mobile-web-app-title" content="ZMedico" /><link rel="icon" href="/favicon.ico" />'
+      + '<link rel="apple-touch-icon" href="/icon.svg" /><title>ZMedico</title>'
+      + '<meta property="og:image" content="https://zmedico.com/og-image.png">'
+      + '<meta name="twitter:image" content="https://zmedico.com/og-image.png">'
+      + '</head><body><div id="root"></div></body></html>';
+    const assetsFetch = vi.fn().mockResolvedValue(new Response(shell, { status: 200, headers: { "Content-Type": "text/html" } }));
+
+    const response = await worker.fetch(new Request("https://book.blitzphysio.com/book?lang=en"), testEnv({ fetch: assetsFetch } as unknown as Env["ASSETS"]));
+    const html = await response.text();
+    expect(html).toContain("<title>Blitz Physio</title>");
+    expect(html).not.toContain("/favicon.ico");
+    expect(html).not.toContain("/icon.svg");
+    expect(html).not.toContain("og-image.png");
   });
 
   it("keeps the patient portal root on its existing entry, noindexed", async () => {

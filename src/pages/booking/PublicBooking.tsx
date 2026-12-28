@@ -6,6 +6,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { useI18n } from "@/contexts/I18nContext";
+import { useTenantBranding } from "@/contexts/TenantBrandingContext";
 import { supabase } from "@/integrations/supabase/client";
 import { cn } from "@/lib/utils";
 import { getPublicBookingLocator } from "@/lib/publicBookingTenant";
@@ -171,8 +172,13 @@ export default function PublicBooking() {
   const isArabicRef = useRef(isArabic);
   useEffect(() => { isArabicRef.current = isArabic; }, [isArabic]);
   useEffect(() => { captureAdAttribution(); }, []);
+  const { branding, isBrandedTenantHost } = useTenantBranding();
   const [tenantId, setTenantId] = useState<string | null>(null);
-  const [tenantName, setTenantName] = useState("ZMedico");
+  // Start from the Worker-injected clinic identity (present at first paint
+  // on a tenant hostname) instead of flashing the platform name until the
+  // booking options RPC returns; empty on the platform host until the
+  // ?tenant= clinic resolves.
+  const [tenantName, setTenantName] = useState(() => branding?.display_name ?? "");
   const [tenantNames, setTenantNames] = useState({ en: "", ar: "" });
   const [branches, setBranches] = useState<Branch[]>([]);
   const [services, setServices] = useState<BookingOption[]>([]);
@@ -296,8 +302,9 @@ export default function PublicBooking() {
   }, [isArabic]);
 
   useEffect(() => {
-    setTenantName(localizedTenantName({ name_en: tenantNames.en, name_ar: tenantNames.ar }, isArabic ? "ar" : "en"));
-  }, [isArabic, tenantNames]);
+    if (!tenantNames.en && !tenantNames.ar) return;
+    setTenantName(localizedTenantName({ name_en: tenantNames.en, name_ar: tenantNames.ar }, isArabic ? "ar" : "en", branding?.display_name ?? ""));
+  }, [isArabic, tenantNames, branding?.display_name]);
 
   useEffect(() => {
     if (!branch) return;
@@ -595,7 +602,12 @@ export default function PublicBooking() {
               <ShieldCheck className="size-3.5" />
               {isArabic ? "حجز آمن ومباشر" : "Secure direct booking"}
             </div>
-            <p className="text-sm font-semibold text-primary">{tenantName}</p>
+            <div className="flex items-center gap-3">
+              {branding?.logo_url ? (
+                <img src={branding.logo_url} alt={tenantName || branding.display_name} className="h-12 w-auto max-w-40 object-contain" />
+              ) : null}
+              <p className="text-sm font-semibold text-primary">{tenantName || branding?.display_name || ""}</p>
+            </div>
             <h1 className="mt-1 text-3xl font-black tracking-tight md:text-5xl">
               {isArabic ? "احجز موعدك بسهولة" : "Book your appointment"}
             </h1>
@@ -613,7 +625,9 @@ export default function PublicBooking() {
             <h2 className="text-lg font-bold text-foreground">{isArabic ? "رابط الحجز غير مكتمل" : "This booking link is incomplete"}</h2>
             <p className="mt-2 text-sm leading-6 text-destructive">{optionsError}</p>
             <p className="mt-3 text-sm text-muted-foreground">{isArabic ? "افتح رابط العيادة الصحيح أو تواصل مع العيادة للحصول على رابط الحجز." : "Open your clinic's booking link or contact the clinic for the correct link."}</p>
-            <Button asChild className="mt-5"><a href="/">{isArabic ? "العودة إلى ZMedico" : "Back to ZMedico"}</a></Button>
+            <Button asChild className="mt-5"><a href="/">{isBrandedTenantHost
+              ? (isArabic ? `العودة إلى ${tenantName || branding?.display_name || "العيادة"}` : `Back to ${tenantName || branding?.display_name || "the clinic"}`)
+              : (isArabic ? "العودة إلى ZMedico" : "Back to ZMedico")}</a></Button>
           </Card>
         ) : (
         <div className="grid gap-6 lg:grid-cols-[1.1fr_0.9fr]">

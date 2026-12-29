@@ -10,6 +10,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { localDateOnly } from "@/lib/localDate";
 import { toast } from "sonner";
 import {
+  doctorDisplayName,
   filterReferrerCases,
   goalProgressPercent,
   isMissingReferrerPortalError,
@@ -55,7 +56,7 @@ export default function ReferrerPortal() {
   const { user, loading: authLoading, signOut } = useAuth();
   const ar = lang === "ar";
   const [phase, setPhase] = useState<"loading" | "not_activated" | "inactive" | "must_change" | "ready">("loading");
-  const [doctorName, setDoctorName] = useState("");
+  const [doctorNames, setDoctorNames] = useState<{ name_ar: string | null; name_en: string | null }>({ name_ar: null, name_en: null });
   const [cases, setCases] = useState<ReferrerCaseSummary[]>([]);
   const [filter, setFilter] = useState<ReferrerCaseFilter>("active");
   const [search, setSearch] = useState("");
@@ -96,7 +97,7 @@ export default function ReferrerPortal() {
       }
       const state = data as { active?: boolean; must_change_password?: boolean; doctor?: { name_ar: string | null; name_en: string | null } } | null;
       if (!state?.active) { setPhase("inactive"); return; }
-      setDoctorName((ar ? state.doctor?.name_ar || state.doctor?.name_en : state.doctor?.name_en || state.doctor?.name_ar) ?? "");
+      setDoctorNames({ name_ar: state.doctor?.name_ar ?? null, name_en: state.doctor?.name_en ?? null });
       if (state.must_change_password) { setPhase("must_change"); return; }
       await loadCases();
     })();
@@ -105,6 +106,7 @@ export default function ReferrerPortal() {
 
   const visible = useMemo(() => filterReferrerCases(cases, filter, search, lang), [cases, filter, search, lang]);
   const unread = totalUnreadNotes(cases);
+  const doctorName = doctorDisplayName(doctorNames, lang);
 
   const openCase = async (patientId: string) => {
     setDetailLoading(true);
@@ -197,8 +199,8 @@ export default function ReferrerPortal() {
   }
   if (phase === "not_activated") {
     return (
-      <main className="min-h-dvh grid place-items-center p-6" dir={ar ? "rtl" : "ltr"}>
-        <Card className="max-w-md p-6 text-center">
+      <main className="min-h-dvh grid place-items-center p-4 sm:p-6" dir={ar ? "rtl" : "ltr"}>
+        <Card className="w-full max-w-md p-5 text-center sm:p-6">
           <Stethoscope className="mx-auto mb-3 size-8 text-primary" />
           <h1 className="text-xl font-bold">{ar ? "بوابة دكتور الإحالة لسه ما اتفعّلتش" : "The referrer portal is not set up yet"}</h1>
           <p className="mt-2 text-sm text-muted-foreground">{ar ? "الخدمة دي لسه بتتجهز، تواصل مع العيادة." : "This service is still being set up; please contact the clinic."}</p>
@@ -208,20 +210,20 @@ export default function ReferrerPortal() {
   }
   if (phase === "inactive") {
     return (
-      <main className="min-h-dvh grid place-items-center p-6" dir={ar ? "rtl" : "ltr"}>
-        <Card className="max-w-md p-6 text-center">
+      <main className="min-h-dvh grid place-items-center p-4 sm:p-6" dir={ar ? "rtl" : "ltr"}>
+        <Card className="w-full max-w-md p-5 text-center sm:p-6">
           <ShieldCheck className="mx-auto mb-3 size-8 text-primary" />
           <h1 className="text-xl font-bold">{ar ? "بوابة دكتور الإحالة غير متاحة" : "Referrer portal unavailable"}</h1>
           <p className="mt-2 text-sm text-muted-foreground">{ar ? "الحساب ده مش مفعّل كبوابة دكتور إحالة، أو تم إيقافه. تواصل مع العيادة." : "This account is not enabled as a referrer portal account, or it has been suspended. Please contact the clinic."}</p>
-          <button type="button" className="mt-4 text-xs text-primary hover:underline" onClick={logout}>{ar ? "تسجيل الخروج" : "Sign out"}</button>
+          <button type="button" className="mt-2 inline-flex min-h-11 items-center px-3 text-sm text-primary hover:underline" onClick={logout}>{ar ? "تسجيل الخروج" : "Sign out"}</button>
         </Card>
       </main>
     );
   }
   if (phase === "must_change") {
     return (
-      <main className="min-h-dvh grid place-items-center bg-muted/30 p-6" dir={ar ? "rtl" : "ltr"}>
-        <Card className="w-full max-w-md p-6">
+      <main className="min-h-dvh grid place-items-center bg-muted/30 p-4 sm:p-6" dir={ar ? "rtl" : "ltr"}>
+        <Card className="w-full max-w-md p-5 sm:p-6">
           <div className="text-center">
             <ShieldCheck className="mx-auto size-10 text-primary" />
             <h1 className="mt-3 text-2xl font-black">{ar ? "عيّن كلمة مرورك للمتابعة" : "Set your password to continue"}</h1>
@@ -230,13 +232,13 @@ export default function ReferrerPortal() {
           <form onSubmit={savePassword} className="mt-6 space-y-3">
             <input type="password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} minLength={8} required
               placeholder={ar ? "كلمة مرور جديدة" : "New password"} autoComplete="new-password"
-              className="h-10 w-full rounded-md border bg-background px-3 text-sm" />
+              className="h-11 w-full rounded-md border bg-background px-3 text-base sm:text-sm" />
             <p className="text-xs text-muted-foreground">{ar ? "8 أحرف على الأقل." : "At least 8 characters."}</p>
             <Button type="submit" className="w-full" disabled={passwordSaving || newPassword.length < 8}>
               {passwordSaving ? "…" : (ar ? "تعيين كلمة المرور والمتابعة" : "Set password and continue")}
             </Button>
           </form>
-          <button type="button" className="mt-4 w-full text-center text-xs text-primary hover:underline" onClick={logout}>{ar ? "تسجيل الخروج" : "Sign out"}</button>
+          <button type="button" className="mt-2 flex min-h-11 w-full items-center justify-center text-sm text-primary hover:underline" onClick={logout}>{ar ? "تسجيل الخروج" : "Sign out"}</button>
         </Card>
       </main>
     );
@@ -245,18 +247,18 @@ export default function ReferrerPortal() {
   const todayIso = localDateOnly();
 
   return (
-    <main className="min-h-dvh bg-muted/30 px-4 py-6 md:px-8" dir={ar ? "rtl" : "ltr"}>
-      <div className="mx-auto max-w-6xl space-y-6">
-        <header className="flex flex-wrap items-start justify-between gap-4 rounded-2xl border bg-background p-5 shadow-sm">
-          <div>
+    <main className="min-h-dvh bg-muted/30 px-3 py-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-4 sm:py-6 md:px-8" dir={ar ? "rtl" : "ltr"}>
+      <div className="mx-auto max-w-6xl space-y-4 sm:space-y-6">
+        <header className="flex flex-wrap items-start justify-between gap-3 rounded-2xl border bg-background p-4 shadow-sm sm:gap-4 sm:p-5">
+          <div className="min-w-0">
             <p className="flex items-center gap-2 text-sm font-semibold text-primary"><Stethoscope className="size-4" />{ar ? "بوابة دكتور الإحالة" : "Referrer portal"}</p>
-            <h1 className="mt-1 text-2xl font-black">{ar ? `أهلًا د. ${doctorName}` : `Welcome, Dr. ${doctorName}`}</h1>
+            <h1 className="mt-1 break-words text-xl font-black sm:text-2xl">{ar ? `أهلًا د. ${doctorName}` : `Welcome, Dr. ${doctorName}`}</h1>
             <p className="mt-1 text-sm text-muted-foreground">{ar ? "حالاتك اللي حولتها للعيادة، وتقدمها لحظة بلحظة" : "The cases you referred to the clinic, and their progress"}</p>
           </div>
-          <div className="flex shrink-0 flex-wrap items-center gap-2">
-            {unread > 0 && <Badge>{ar ? `${unread} ملحوظة جديدة من الفريق` : `${unread} new team notes`}</Badge>}
-            <Button variant="outline" size="sm" onClick={() => setLang(ar ? "en" : "ar")}>{ar ? "English" : "العربية"}</Button>
-            <Button variant="outline" size="sm" onClick={() => setChangeOpen(true)}>
+          <div className="grid w-full grid-cols-[1fr_1fr_auto] items-center gap-2 sm:flex sm:w-auto sm:shrink-0 sm:flex-wrap">
+            {unread > 0 && <Badge className="col-span-3 justify-center py-1.5 sm:col-span-1">{ar ? `${unread} ملحوظة جديدة من الفريق` : `${unread} new team notes`}</Badge>}
+            <Button variant="outline" size="sm" className="min-w-0 px-2 sm:px-3" onClick={() => setLang(ar ? "en" : "ar")}>{ar ? "English" : "العربية"}</Button>
+            <Button variant="outline" size="sm" className="min-w-0 whitespace-nowrap px-2 text-[13px] sm:px-3 sm:text-sm" onClick={() => setChangeOpen(true)}>
               <KeyRound className="me-2 size-4" />{ar ? "تغيير كلمة المرور" : "Change password"}
             </Button>
             <Button variant="ghost" size="icon" onClick={logout} aria-label={ar ? "تسجيل الخروج" : "Sign out"}><LogOut className="size-4" /></Button>
@@ -265,27 +267,27 @@ export default function ReferrerPortal() {
 
         {!detail ? (
           <Card className="overflow-hidden">
-            <div className="flex flex-wrap items-center gap-3 border-b p-5">
+            <div className="flex flex-wrap items-center gap-3 border-b p-4 sm:p-5">
               <h2 className="text-lg font-bold">{ar ? "حالاتي" : "My cases"}</h2>
-              <div className="flex gap-1">
+              <div className="flex flex-1 gap-1 sm:flex-none">
                 {(["active", "ended", "all"] as ReferrerCaseFilter[]).map((f) => (
-                  <Button key={f} size="sm" variant={filter === f ? "default" : "outline"} onClick={() => setFilter(f)}>
+                  <Button key={f} size="sm" className="flex-1 sm:flex-none" variant={filter === f ? "default" : "outline"} onClick={() => setFilter(f)}>
                     {f === "active" ? (ar ? "نشطة" : "Active") : f === "ended" ? (ar ? "منتهية" : "Ended") : (ar ? "الكل" : "All")}
                   </Button>
                 ))}
               </div>
-              <label className="relative ms-auto">
+              <label className="relative w-full sm:ms-auto sm:w-64">
                 <Search className="absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
                 <input value={search} onChange={(e) => setSearch(e.target.value)}
                   placeholder={ar ? "ابحث بالاسم أو الكود أو التشخيص" : "Search name, code or diagnosis"}
-                  className="h-10 w-64 rounded-md border bg-background ps-9 pe-3 text-sm" />
+                  className="h-11 w-full rounded-md border bg-background ps-9 pe-3 text-base sm:text-sm" />
               </label>
             </div>
             <div className="divide-y">
               {visible.length ? visible.map((c) => (
                 <button key={c.referral_id} type="button" disabled={detailLoading}
                   onClick={() => openCase(c.patient.id)}
-                  className="flex w-full flex-wrap items-center justify-between gap-3 p-5 text-start hover:bg-muted/40">
+                  className="flex w-full flex-wrap items-center justify-between gap-3 p-4 text-start hover:bg-muted/40 sm:p-5">
                   <div>
                     <p className="font-semibold">
                       {patientDisplayName(c.patient, lang)}
@@ -305,16 +307,16 @@ export default function ReferrerPortal() {
                   </div>
                 </button>
               )) : (
-                <p className="p-6 text-center text-sm text-muted-foreground">
+                <p className="p-5 text-center text-sm text-muted-foreground sm:p-6">
                   {ar ? "لا توجد حالات مطابقة" : "No matching cases"}
                 </p>
               )}
             </div>
           </Card>
         ) : (
-          <div className="space-y-6">
-            <Button variant="outline" size="sm" onClick={() => setDetail(null)}>{ar ? "رجوع لحالاتي" : "Back to my cases"}</Button>
-            <Card className="p-5">
+          <div className="space-y-4 sm:space-y-6">
+            <Button variant="outline" size="sm" className="w-full sm:w-auto" onClick={() => setDetail(null)}>{ar ? "رجوع لحالاتي" : "Back to my cases"}</Button>
+            <Card className="p-4 sm:p-5">
               <h2 className="text-xl font-black">{patientDisplayName(detail.patient, lang)}</h2>
               <p className="mt-1 text-sm text-muted-foreground">
                 {ar ? `حولته ${fmtDate(detail.referral.referred_on, lang)}` : `Referred ${fmtDate(detail.referral.referred_on, lang)}`}
@@ -328,13 +330,13 @@ export default function ReferrerPortal() {
               ))}
             </Card>
 
-            <div className="grid gap-6 lg:grid-cols-[1.15fr_0.85fr]">
-              <div className="space-y-6">
+            <div className="grid gap-4 sm:gap-6 lg:grid-cols-[1.15fr_0.85fr]">
+              <div className="min-w-0 space-y-4 sm:space-y-6">
                 <Card className="overflow-hidden">
-                  <div className="border-b p-5"><h3 className="flex items-center gap-2 text-lg font-bold"><Activity className="size-5 text-primary" />{ar ? "الجلسات وما تم فيها" : "Sessions and what was done"}</h3></div>
+                  <div className="border-b p-4 sm:p-5"><h3 className="flex items-center gap-2 text-lg font-bold"><Activity className="size-5 text-primary" />{ar ? "الجلسات وما تم فيها" : "Sessions and what was done"}</h3></div>
                   <div className="divide-y">
                     {detail.sessions.length ? detail.sessions.map((s) => (
-                      <div key={s.id} className="space-y-2 p-5">
+                      <div key={s.id} className="space-y-2 p-4 sm:p-5">
                         <div className="flex flex-wrap items-center justify-between gap-3">
                           <p className="font-semibold">{ar ? `الجلسة رقم ${s.session_number}` : `Session ${s.session_number}`} · {fmtDate(s.session_date, lang)}</p>
                           {s.pain_level != null && <Badge variant="outline">{ar ? `الألم ${s.pain_level}/10` : `Pain ${s.pain_level}/10`}</Badge>}
@@ -343,11 +345,11 @@ export default function ReferrerPortal() {
                         {s.symptom_change && <p className="text-sm"><strong>{ar ? "التغير: " : "Progress: "}</strong>{s.symptom_change}</p>}
                         {s.next_recommendation && <p className="text-sm text-muted-foreground"><strong>{ar ? "التالي: " : "Next: "}</strong>{s.next_recommendation}</p>}
                       </div>
-                    )) : <p className="p-6 text-center text-sm text-muted-foreground">{ar ? "لا توجد جلسات مسجلة بعد" : "No sessions recorded yet"}</p>}
+                    )) : <p className="p-5 text-center text-sm text-muted-foreground sm:p-6">{ar ? "لا توجد جلسات مسجلة بعد" : "No sessions recorded yet"}</p>}
                   </div>
                 </Card>
 
-                <Card className="p-5">
+                <Card className="p-4 sm:p-5">
                   <h3 className="text-lg font-bold">{ar ? "الخطة والأهداف والقياسات" : "Plan, goals and measurements"}</h3>
                   <div className="mt-4 space-y-5">
                     {detail.treatment_plans.length ? detail.treatment_plans.map((plan) => (
@@ -382,8 +384,8 @@ export default function ReferrerPortal() {
                 </Card>
               </div>
 
-              <div className="space-y-6">
-                <Card className="p-5">
+              <div className="min-w-0 space-y-4 sm:space-y-6">
+                <Card className="p-4 sm:p-5">
                   <h3 className="flex items-center gap-2 text-lg font-bold"><CalendarDays className="size-5 text-primary" />{ar ? "المواعيد القادمة" : "Upcoming appointments"}</h3>
                   <div className="mt-4 space-y-3">
                     {detail.upcoming_appointments.length ? detail.upcoming_appointments.map((a) => (
@@ -395,7 +397,7 @@ export default function ReferrerPortal() {
                   </div>
                 </Card>
 
-                <Card className="p-5">
+                <Card className="p-4 sm:p-5">
                   <h3 className="flex items-center gap-2 text-lg font-bold"><Package className="size-5 text-primary" />{ar ? "رصيد الباقة" : "Package balance"}</h3>
                   <div className="mt-4 space-y-3">
                     {detail.packages.length ? detail.packages.map((pkg) => {
@@ -421,7 +423,7 @@ export default function ReferrerPortal() {
                   </div>
                 </Card>
 
-                <Card className="p-5">
+                <Card className="p-4 sm:p-5">
                   <h3 className="flex items-center gap-2 text-lg font-bold"><MessageSquarePlus className="size-5 text-primary" />{ar ? "ملحوظات متبادلة مع الفريق" : "Notes with the clinic team"}</h3>
                   <div className="mt-4 space-y-3">
                     {detail.notes.length ? detail.notes.map((n) => (
@@ -436,7 +438,7 @@ export default function ReferrerPortal() {
                   </div>
                   <textarea value={noteBody} onChange={(e) => setNoteBody(e.target.value)} rows={3} maxLength={4000}
                     placeholder={ar ? "اكتب ملحوظة لدكتور العلاج الطبيعي…" : "Write a note for the physiotherapist…"}
-                    className="mt-4 w-full rounded-md border bg-background px-3 py-2 text-sm" />
+                    className="mt-4 w-full rounded-md border bg-background px-3 py-2 text-base sm:text-sm" />
                   <Button className="mt-2 w-full" disabled={noteSaving || !noteBody.trim()} onClick={addNote}>
                     {noteSaving ? "…" : (ar ? "إرسال الملحوظة للفريق" : "Send note to the team")}
                   </Button>
@@ -454,17 +456,17 @@ export default function ReferrerPortal() {
             <form onSubmit={changePassword} className="space-y-3">
               <input type="password" value={currentPassword} onChange={(e) => setCurrentPassword(e.target.value)} required
                 placeholder={ar ? "كلمة المرور الحالية" : "Current password"} autoComplete="current-password"
-                className="h-10 w-full rounded-md border bg-background px-3 text-sm" />
+                className="h-11 w-full rounded-md border bg-background px-3 text-base sm:text-sm" />
               <input type="password" value={changeNewPassword} onChange={(e) => setChangeNewPassword(e.target.value)} required minLength={8}
                 placeholder={ar ? "كلمة مرور جديدة" : "New password"} autoComplete="new-password"
-                className="h-10 w-full rounded-md border bg-background px-3 text-sm" />
+                className="h-11 w-full rounded-md border bg-background px-3 text-base sm:text-sm" />
               <input type="password" value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} required minLength={8}
                 placeholder={ar ? "تأكيد كلمة المرور الجديدة" : "Confirm new password"} autoComplete="new-password"
-                className="h-10 w-full rounded-md border bg-background px-3 text-sm" />
+                className="h-11 w-full rounded-md border bg-background px-3 text-base sm:text-sm" />
               <p className="text-xs text-muted-foreground">{ar ? "8 أحرف على الأقل، وفيها حروف وأرقام." : "At least 8 characters, with letters and numbers."}</p>
               <DialogFooter>
-                <Button type="button" variant="outline" onClick={() => setChangeOpen(false)}>{ar ? "إلغاء" : "Cancel"}</Button>
-                <Button type="submit" disabled={changeSaving}>{changeSaving ? "…" : (ar ? "تغيير كلمة المرور" : "Change password")}</Button>
+                <Button type="button" variant="outline" className="w-full sm:w-auto" onClick={() => setChangeOpen(false)}>{ar ? "إلغاء" : "Cancel"}</Button>
+                <Button type="submit" className="w-full sm:w-auto" disabled={changeSaving}>{changeSaving ? "…" : (ar ? "تغيير كلمة المرور" : "Change password")}</Button>
               </DialogFooter>
             </form>
           </DialogContent>

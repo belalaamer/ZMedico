@@ -71,18 +71,18 @@ export default function PatientPortalLogin({ variant = "patient" }: { variant?: 
     }
   };
 
-  return <main className="min-h-dvh grid place-items-center bg-muted/30 p-6" dir={lang === "ar" ? "rtl" : "ltr"}>
-    <Card className="w-full max-w-md p-6 shadow-elegant">
-      <div className="text-center"><ShieldCheck className="mx-auto size-10 text-primary" /><h1 className="mt-3 text-2xl font-black">{partners ? (lang === "ar" ? "بوابة الشركاء" : "Partners Portal") : (lang === "ar" ? "بوابة المريض" : "Patient Portal")}</h1><p className="mt-1 text-sm text-muted-foreground">{partners ? (lang === "ar" ? "ادخل لمتابعة حالاتك المحولة وجلساتها وتقدمها" : "Sign in to follow your referred cases, their sessions, and progress") : (lang === "ar" ? "ادخل للاطلاع على مواعيدك وجلساتك ومتابعتك" : "Sign in to view your appointments, sessions, and follow-up")}</p></div>
-      <form onSubmit={submit} className="mt-6 space-y-4"><div className="space-y-2"><Label htmlFor="patient-portal-identifier">{lang === "ar" ? "البريد الإلكتروني أو اسم المستخدم" : "Email or username"}</Label><Input id="patient-portal-identifier" type="text" value={identifier} onChange={(event) => setIdentifier(event.target.value)} autoComplete="username" required /></div><div className="space-y-2"><Label htmlFor="patient-portal-password">{lang === "ar" ? "كلمة المرور" : "Password"}</Label><Input id="patient-portal-password" type="password" value={password} onChange={(event) => setPassword(event.target.value)} autoComplete="current-password" required /></div><Button type="submit" className="w-full gradient-primary text-primary-foreground" disabled={loading}><LogIn className="me-2 size-4" />{loading ? "…" : (lang === "ar" ? "دخول إلى البوابة" : "Sign in to portal")}</Button></form>
-      <div className="mt-3 text-end">
-        <button type="button" disabled={loading} className="text-xs text-primary hover:underline" onClick={() => setRecoveryOpen((open) => !open)} aria-expanded={recoveryOpen} aria-controls="patient-recovery-form">{t("forgotPassword")}</button>
+  return <main className="min-h-dvh grid place-items-center bg-muted/30 p-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:p-6" dir={lang === "ar" ? "rtl" : "ltr"}>
+    <Card className="w-full max-w-md p-5 shadow-elegant sm:p-6">
+      <div className="text-center"><ShieldCheck className="mx-auto size-10 text-primary" /><h1 className="mt-3 text-xl font-black sm:text-2xl">{partners ? (lang === "ar" ? "بوابة الشركاء" : "Partners Portal") : (lang === "ar" ? "بوابة المريض" : "Patient Portal")}</h1><p className="mt-1 text-sm text-muted-foreground">{partners ? (lang === "ar" ? "ادخل لمتابعة حالاتك المحولة وجلساتها وتقدمها" : "Sign in to follow your referred cases, their sessions, and progress") : (lang === "ar" ? "ادخل للاطلاع على مواعيدك وجلساتك ومتابعتك" : "Sign in to view your appointments, sessions, and follow-up")}</p></div>
+      <form onSubmit={submit} className="mt-6 space-y-4"><div className="space-y-2"><Label htmlFor="patient-portal-identifier">{lang === "ar" ? "البريد الإلكتروني أو اسم المستخدم" : "Email or username"}</Label><Input className="h-11 text-base sm:text-sm" id="patient-portal-identifier" type="text" value={identifier} onChange={(event) => setIdentifier(event.target.value)} autoComplete="username" required /></div><div className="space-y-2"><Label htmlFor="patient-portal-password">{lang === "ar" ? "كلمة المرور" : "Password"}</Label><Input className="h-11 text-base sm:text-sm" id="patient-portal-password" type="password" value={password} onChange={(event) => setPassword(event.target.value)} autoComplete="current-password" required /></div><Button type="submit" className="min-h-11 w-full gradient-primary text-primary-foreground" disabled={loading}><LogIn className="me-2 size-4" />{loading ? "…" : (lang === "ar" ? "دخول إلى البوابة" : "Sign in to portal")}</Button></form>
+      <div className="mt-1 text-end">
+        <button type="button" disabled={loading} className="inline-flex min-h-11 items-center px-2 text-sm text-primary hover:underline" onClick={() => setRecoveryOpen((open) => !open)} aria-expanded={recoveryOpen} aria-controls="patient-recovery-form">{t("forgotPassword")}</button>
       </div>
       {recoveryOpen ? (
         <form id="patient-recovery-form" onSubmit={sendRecovery} className="mt-2 space-y-3 rounded-2xl border border-border/60 bg-muted/40 p-4">
           <div className="space-y-2">
             <Label htmlFor="patient-recovery-email">{t("email")}</Label>
-            <Input id="patient-recovery-email" type="email" value={recoveryEmail} onChange={(event) => setRecoveryEmail(event.target.value)} disabled={recoveryLoading} autoComplete="email" required />
+            <Input className="h-11 text-base sm:text-sm" id="patient-recovery-email" type="email" value={recoveryEmail} onChange={(event) => setRecoveryEmail(event.target.value)} disabled={recoveryLoading} autoComplete="email" required />
             <p className="text-xs text-muted-foreground">{t("recoveryEmailHint")}</p>
           </div>
           <div className="flex gap-2">
@@ -91,7 +91,7 @@ export default function PatientPortalLogin({ variant = "patient" }: { variant?: 
           </div>
         </form>
       ) : null}
-      <div className="mt-4 flex items-center justify-end gap-3 text-xs"><button type="button" className="text-primary hover:underline" onClick={() => setLang(lang === "ar" ? "en" : "ar")}>{lang === "ar" ? "English" : "العربية"}</button></div>
+      <div className="mt-2 flex items-center justify-end gap-3 text-sm"><button type="button" className="inline-flex min-h-11 items-center px-2 text-primary hover:underline" onClick={() => setLang(lang === "ar" ? "en" : "ar")}>{lang === "ar" ? "English" : "العربية"}</button></div>
     </Card>
   </main>;
 }

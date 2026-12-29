@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
+  doctorDisplayName,
   filterReferrerCases,
   goalProgressPercent,
   isMissingReferrerPortalError,
@@ -216,5 +217,18 @@ describe("migration contract", () => {
     const code = sql.split("\n").filter((line) => !line.trim().startsWith("--")).join("\n").toLowerCase();
     expect(code).not.toContain("whatsapp");
     expect(code).not.toContain("http");
+  });
+});
+
+describe("doctorDisplayName follows the current language", () => {
+  const doctor = { name_ar: "هشام سامي", name_en: "Hesham Samy" };
+  it("switches instantly in both directions from the same stored names", () => {
+    expect(doctorDisplayName(doctor, "ar")).toBe("هشام سامي");
+    expect(doctorDisplayName(doctor, "en")).toBe("Hesham Samy");
+    expect(doctorDisplayName(doctor, "ar")).toBe("هشام سامي");
+  });
+  it("falls back to the other language when one name is missing", () => {
+    expect(doctorDisplayName({ name_ar: "هشام سامي", name_en: null }, "en")).toBe("هشام سامي");
+    expect(doctorDisplayName({ name_ar: null, name_en: "Hesham Samy" }, "ar")).toBe("Hesham Samy");
   });
 });

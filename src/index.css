@@ -164,13 +164,17 @@ html[data-tenant-branded="true"] {
   --gradient-card: linear-gradient(180deg, hsl(0 0% 100%), hsl(var(--tenant-brand-secondary-h) 45% 98%));
   --shadow-card: 0 2px 12px -4px hsl(var(--tenant-brand-primary-hsl) / 0.10);
   --shadow-elegant: 0 10px 30px -10px hsl(var(--tenant-brand-secondary-hsl) / 0.28);
-  --sidebar-background: var(--tenant-brand-primary-hsl);
-  --sidebar-foreground: var(--tenant-brand-secondary-h) 42% 88%;
-  --sidebar-primary: var(--tenant-brand-accent-hsl);
-  --sidebar-primary-foreground: var(--tenant-brand-primary-hsl);
-  --sidebar-accent: var(--tenant-brand-primary-h) var(--tenant-brand-primary-s) calc(var(--tenant-brand-primary-l) + 9%);
-  --sidebar-accent-foreground: 0 0% 100%;
-  --sidebar-border: var(--tenant-brand-primary-h) var(--tenant-brand-primary-s) calc(var(--tenant-brand-primary-l) + 16%);
+  /* Light sidebar like the rest of the workspace surfaces: a near-white
+     tint of the clinic palette with the deep brand colour as text, and
+     the accent reserved for the active/hover tint and focus ring. The
+     deep primary no longer paints the whole sidebar background. */
+  --sidebar-background: var(--tenant-brand-secondary-h) 40% 98%;
+  --sidebar-foreground: var(--tenant-brand-primary-hsl);
+  --sidebar-primary: var(--tenant-brand-primary-hsl);
+  --sidebar-primary-foreground: 0 0% 100%;
+  --sidebar-accent: var(--tenant-brand-accent-h) 72% 92%;
+  --sidebar-accent-foreground: var(--tenant-brand-primary-hsl);
+  --sidebar-border: var(--tenant-brand-secondary-h) 34% 88%;
   --sidebar-ring: var(--tenant-brand-accent-hsl);
   font-family: "Tajawal", "Montserrat", system-ui, sans-serif;
 }
@@ -198,6 +202,13 @@ html.dark[data-tenant-branded="true"] {
   --input: var(--tenant-brand-primary-h) var(--tenant-brand-primary-s) calc(var(--tenant-brand-primary-l) + 16%);
   --ring: var(--tenant-brand-accent-hsl);
   --sidebar-background: var(--tenant-brand-primary-h) var(--tenant-brand-primary-s) calc(var(--tenant-brand-primary-l) + 1%);
+  --sidebar-foreground: var(--tenant-brand-secondary-h) 38% 94%;
+  --sidebar-primary: var(--tenant-brand-accent-hsl);
+  --sidebar-primary-foreground: var(--tenant-brand-primary-hsl);
+  --sidebar-accent: var(--tenant-brand-primary-h) var(--tenant-brand-primary-s) calc(var(--tenant-brand-primary-l) + 14%);
+  --sidebar-accent-foreground: var(--tenant-brand-secondary-h) 38% 94%;
+  --sidebar-border: var(--tenant-brand-primary-h) var(--tenant-brand-primary-s) calc(var(--tenant-brand-primary-l) + 16%);
+  --sidebar-ring: var(--tenant-brand-accent-hsl);
 }
 html[data-tenant-branded="true"] .gradient-primary {
   background: linear-gradient(135deg, var(--tenant-brand-primary), var(--tenant-brand-secondary));

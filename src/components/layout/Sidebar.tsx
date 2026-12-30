@@ -1,5 +1,5 @@
 import { NavLink, useLocation } from "react-router-dom";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { LayoutDashboard, Calendar, Users, Bell, Boxes, Settings, Stethoscope, Building2, FileText, CreditCard, Receipt, Banknote, Package, FolderTree, Truck, BarChart3, ClipboardList, AlertTriangle, HeartPulse, Pill, Activity, Zap, FolderOpen, Briefcase, UserCog, Clock, CalendarDays, DollarSign, Star, Target, Ticket, ListChecks, ChevronDown, Wallet, HandCoins, ScrollText, Percent, Bot, Sun, Inbox, Apple, type LucideIcon } from "lucide-react";
 import { useI18n } from "@/contexts/I18nContext";
 import { supabase } from "@/integrations/supabase/client";
@@ -126,7 +126,7 @@ export function SidebarContent({ onNavigate }: { onNavigate?: () => void } = {})
 
   const dashboardItem: NavItem = isPlatformSurface
     ? { to: "/platform", icon: Building2, label: lang === "ar" ? "إدارة المنصة" : "Platform Console", end: true }
-    : { to: branchAwarePath("/workspace"), icon: LayoutDashboard, label: t("dashboard"), end: true };
+    : { to: "/workspace", icon: LayoutDashboard, label: t("dashboard"), end: true };
   const reportItems = useMemo(() => {
     const labels: Record<ReportNavigationKey, string> = {
       financial: t("financialReports"),
@@ -334,33 +334,68 @@ export function SidebarContent({ onNavigate }: { onNavigate?: () => void } = {})
   }, [pathname, activeGroupKey]);
   const toggle = (k: string) => setOpenMap(m => ({ ...m, [k]: !m[k] }));
 
-  // One link renderer for the day list and the collapsible groups, so the two
-  // can never drift apart in size or in how an active route is marked.
+  // One link renderer for the dashboard, the day list and the collapsible
+  // groups, so they can never drift apart in size or in how an active route
+  // is marked. Every item carries its icon inside a solid chip: the previous
+  // bare 16px glyph at 75% ink dissolved into the light tenant surface and
+  // read as "no icon" — the chip gives it a surface, a border and a colour
+  // of its own in both themes, and the active item inverts the chip to the
+  // deep brand colour with the accent glyph.
   const itemLink = (it: NavItem, tabIndex = 0) => (
-    <NavLink key={it.to} to={branchAwarePath(it.to)} onClick={onNavigate} tabIndex={tabIndex}
+    <NavLink key={it.to} to={branchAwarePath(it.to)} onClick={onNavigate} tabIndex={tabIndex} end={it.end}
       className={({ isActive }) => cn(
-        "flex min-h-11 items-center gap-2.5 rounded-md px-3 py-2 text-sm transition-colors duration-150 touch-manipulation",
+        "group flex min-h-[46px] items-center gap-2.5 rounded-2xl border px-2.5 py-1.5 text-sm touch-manipulation",
+        "transition-[background-color,border-color,box-shadow,color] duration-200 motion-reduce:transition-none",
+        "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring focus-visible:ring-offset-1 focus-visible:ring-offset-sidebar",
         isActive
-          ? "bg-sidebar-accent text-sidebar-accent-foreground font-semibold border-s-2 border-sidebar-primary rounded-s-none"
-          : "text-sidebar-foreground/75 hover:bg-sidebar-accent/60 hover:text-sidebar-accent-foreground font-medium"
+          ? "border-sidebar-ring/40 bg-gradient-to-l from-sidebar-accent to-sidebar-accent/55 text-sidebar-accent-foreground font-bold shadow-[0_6px_18px_-10px_hsl(var(--sidebar-ring))]"
+          : "border-transparent font-medium text-sidebar-foreground/85 hover:border-sidebar-border hover:bg-sidebar-accent/45 hover:text-sidebar-accent-foreground hover:shadow-[0_2px_10px_-6px_hsl(var(--sidebar-foreground)/0.35)]"
       )}>
-      <it.icon className="size-4 shrink-0" />
-      <span className="flex-1 truncate">{it.label}</span>
-      {it.badge && it.badge > 0 ? (
-        <span className="bg-destructive text-destructive-foreground text-[10px] rounded-full px-1.5 py-0.5 font-bold">{it.badge}</span>
-      ) : null}
+      {({ isActive }) => (
+        <>
+          <span className={cn(
+            "flex size-8 shrink-0 items-center justify-center rounded-[10px] border transition-colors duration-200 motion-reduce:transition-none",
+            isActive
+              ? "border-sidebar-foreground bg-sidebar-foreground text-sidebar-ring"
+              : "border-sidebar-border/70 bg-sidebar-accent/70 text-sidebar-accent-foreground shadow-[0_1px_2px_hsl(var(--sidebar-foreground)/0.06)] group-hover:border-sidebar-ring/50 group-hover:bg-sidebar-accent"
+          )}>
+            <it.icon aria-hidden className="size-[18px]" strokeWidth={2.1} />
+          </span>
+          <span className="flex-1 truncate">{it.label}</span>
+          {it.badge && it.badge > 0 ? (
+            <span className="min-w-5 rounded-full bg-destructive px-1.5 py-0.5 text-center text-[10px] font-bold leading-none text-destructive-foreground">{it.badge}</span>
+          ) : null}
+        </>
+      )}
     </NavLink>
+  );
+
+  // Section header shared by "My day" and the collapsible groups: a small
+  // accent-tinted icon tile, the label, and a hairline that fades out — the
+  // hierarchy reads at a glance without another heavy bar.
+  const sectionHeader = (Icon: LucideIcon, label: string, badge?: number, chevron?: ReactNode) => (
+    <>
+      <span className="flex size-[22px] shrink-0 items-center justify-center rounded-[7px] bg-sidebar-accent text-sidebar-accent-foreground">
+        <Icon aria-hidden className="size-3.5" strokeWidth={2.2} />
+      </span>
+      <span className="shrink-0 truncate text-start">{label}</span>
+      <span aria-hidden className="h-px min-w-4 flex-1 bg-gradient-to-l from-sidebar-border to-transparent" />
+      {badge && badge > 0 ? (
+        <span className="min-w-5 rounded-full bg-destructive px-1.5 py-0.5 text-center text-[10px] font-bold leading-none text-destructive-foreground">{badge}</span>
+      ) : null}
+      {chevron}
+    </>
   );
 
   if (authzLoading) {
     return (
       <div className="flex h-full min-h-0 w-full flex-col bg-sidebar text-sidebar-foreground">
-        <div className="flex h-16 min-h-16 items-center gap-3 border-b border-sidebar-border px-4 sm:px-5">
-          <div className="size-9 animate-pulse rounded-xl bg-sidebar-accent" />
+        <div className="flex items-center gap-3 px-4 pb-3 pt-4 sm:px-5">
+          <div className="size-11 animate-pulse rounded-2xl bg-sidebar-accent" />
           <div className="space-y-1.5"><div className="h-3 w-20 animate-pulse rounded bg-sidebar-accent" /><div className="h-2 w-28 animate-pulse rounded bg-sidebar-accent/70" /></div>
         </div>
         <div className="space-y-3 px-3 py-4" aria-label={lang === "ar" ? "جارٍ تحميل الصلاحيات" : "Loading permissions"}>
-          {["w-28", "w-36", "w-24", "w-32", "w-28", "w-36"].map((width, index) => <div key={index} className={`h-10 animate-pulse rounded-md bg-sidebar-accent/70 ${width}`} />)}
+          {["w-28", "w-36", "w-24", "w-32", "w-28", "w-36"].map((width, index) => <div key={index} className={`h-[46px] animate-pulse rounded-2xl bg-sidebar-accent/70 ${width}`} />)}
         </div>
       </div>
     );
@@ -368,42 +403,28 @@ export function SidebarContent({ onNavigate }: { onNavigate?: () => void } = {})
 
   return (
     <div className="flex h-full min-h-0 w-full flex-col bg-sidebar text-sidebar-foreground">
-      <div className="flex h-16 min-h-16 items-center gap-3 border-b border-sidebar-border px-4 sm:px-5">
-        {branding ? (branding.logo_url ? <img decoding="async" loading="lazy" src={branding.logo_url} alt={brandName} className="size-9 rounded-xl bg-white object-contain p-1" /> : <div className="size-9 rounded-xl border border-sidebar-border bg-sidebar-accent/40" aria-hidden="true" />) : <div className="size-9 rounded-xl bg-sidebar-accent flex items-center justify-center"><Stethoscope className="size-5 text-sidebar-accent-foreground" /></div>}
+      {/* Brand header: a soft accent wash fades into the light surface, the
+          logo sits in a raised tile — identity as a touch, not a dark slab. */}
+      <div className="flex items-center gap-3 bg-gradient-to-b from-sidebar-accent/60 to-transparent px-4 pb-3 pt-4 sm:px-5">
+        {branding ? (branding.logo_url ? <img decoding="async" loading="lazy" src={branding.logo_url} alt={brandName} className="size-11 shrink-0 rounded-2xl bg-white object-contain p-1 shadow-[0_6px_16px_-8px_hsl(var(--sidebar-foreground)/0.45)] ring-1 ring-sidebar-border" /> : <div className="size-11 shrink-0 rounded-2xl border border-sidebar-border bg-sidebar-accent/40" aria-hidden="true" />) : <div className="flex size-11 shrink-0 items-center justify-center rounded-2xl bg-sidebar-accent shadow-[0_6px_16px_-8px_hsl(var(--sidebar-foreground)/0.45)] ring-1 ring-sidebar-border"><Stethoscope className="size-5 text-sidebar-accent-foreground" /></div>}
         <div className="min-w-0">
-          <div className="truncate text-base font-bold text-sidebar-primary leading-tight">{brandName}</div>
-          {branding ? (branding.show_powered_by ? <div className="text-[11px] text-sidebar-foreground/70">{lang === "ar" ? "مدعوم بواسطة ZMedico" : "Powered by ZMedico"}</div> : null) : <div className="text-[11px] text-sidebar-foreground/70">{t("tagline")}</div>}
+          <div className="truncate text-base font-extrabold leading-tight tracking-tight text-sidebar-foreground">{brandName}</div>
+          {branding ? (branding.show_powered_by ? <div className="mt-0.5 text-[11px] font-medium text-sidebar-foreground/65">{lang === "ar" ? "مدعوم بواسطة ZMedico" : "Powered by ZMedico"}</div> : null) : <div className="mt-0.5 text-[11px] font-medium text-sidebar-foreground/65">{t("tagline")}</div>}
         </div>
       </div>
-      <nav className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 py-3 sm:px-3 sm:py-4 space-y-3 sm:space-y-5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-        <NavLink
-          to={dashboardItem.to}
-          end
-          onClick={onNavigate}
-          className={({ isActive }) =>
-            cn(
-              "flex min-h-11 items-center gap-3 rounded-md px-3 py-2 text-sm transition-colors touch-manipulation",
-              isActive
-                ? "bg-sidebar-accent text-sidebar-accent-foreground font-semibold border-s-2 border-sidebar-primary rounded-s-none"
-                : "text-sidebar-foreground/80 hover:bg-sidebar-accent/60 hover:text-sidebar-accent-foreground font-medium"
-            )
-          }
-        >
-          <LayoutDashboard className="size-[18px] shrink-0" />
-          <span className="flex-1 truncate">{dashboardItem.label}</span>
-        </NavLink>
+      <nav className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-3 pb-4 pt-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+        {itemLink(dashboardItem)}
 
         {!isPlatformSurface && dayItems.length > 0 && (
           <div className="space-y-1">
-            <div className="flex items-center gap-2 px-3 py-2 text-xs font-bold uppercase tracking-wide text-sidebar-foreground/60">
-              <Sun className="size-3.5 shrink-0 opacity-70" aria-hidden />
-              <span className="flex-1 truncate text-start">{lang === "ar" ? "عملي اليوم" : "My day"}</span>
+            <div className="flex min-h-9 items-center gap-2 px-2 text-[11.5px] font-extrabold tracking-wide text-sidebar-foreground/70">
+              {sectionHeader(Sun, lang === "ar" ? "عملي اليوم" : "My day")}
             </div>
             {dayItems.map((it) => itemLink(it))}
           </div>
         )}
 
-            {visibleGroups.map((g) => {
+        {visibleGroups.map((g) => {
           const isOpen = !!openMap[g.key];
           return (
             <div key={g.key} className="space-y-1">
@@ -412,20 +433,18 @@ export function SidebarContent({ onNavigate }: { onNavigate?: () => void } = {})
                 onClick={() => toggle(g.key)}
                 aria-expanded={isOpen}
                 aria-controls={`group-${g.key}`}
-                className="w-full min-h-11 flex items-center gap-2 rounded-md px-3 py-2 text-xs font-bold uppercase tracking-wide text-sidebar-foreground/60 hover:text-sidebar-accent-foreground transition-colors"
+                className="flex min-h-11 w-full items-center gap-2 rounded-xl px-2 py-1.5 text-[11.5px] font-extrabold tracking-wide text-sidebar-foreground/70 transition-colors duration-200 hover:text-sidebar-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring motion-reduce:transition-none"
               >
-                <g.icon className="size-3.5 shrink-0 opacity-70" />
-                <span className="flex-1 truncate text-start">{g.label}</span>
-                {g.badge && g.badge > 0 ? (
-                  <span className="bg-destructive text-destructive-foreground text-[10px] rounded-full px-1.5 py-0.5 font-bold">{g.badge}</span>
-                ) : null}
-                <ChevronDown
-                  aria-hidden
-                  className={cn(
-                    "size-3.5 shrink-0 opacity-60 transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none",
-                    isOpen ? "rotate-180" : "rotate-0"
-                  )}
-                />
+                {sectionHeader(g.icon, g.label, g.badge, (
+                  <ChevronDown
+                    aria-hidden
+                    strokeWidth={2.2}
+                    className={cn(
+                      "size-4 shrink-0 text-sidebar-foreground/60 transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none",
+                      isOpen ? "rotate-180" : "rotate-0"
+                    )}
+                  />
+                ))}
               </button>
               <div
                 id={`group-${g.key}`}
@@ -438,8 +457,9 @@ export function SidebarContent({ onNavigate }: { onNavigate?: () => void } = {})
                     : "grid-rows-[0fr] opacity-0 duration-200"
                 )}
               >
-                <div className="overflow-hidden min-h-0">
-                  <div className="space-y-1 pt-1">
+                <div className="min-h-0 overflow-hidden">
+                  {/* Guide line ties the group's screens to its header. */}
+                  <div className="ms-[21px] space-y-1 border-s border-sidebar-border ps-2.5 pt-1">
                     {g.items.map((it) => itemLink(it, isOpen ? 0 : -1))}
                   </div>
                 </div>
@@ -448,8 +468,9 @@ export function SidebarContent({ onNavigate }: { onNavigate?: () => void } = {})
           );
         })}
       </nav>
-      <div className="border-t border-sidebar-border p-3 pb-[calc(0.75rem+env(safe-area-inset-bottom,0px))] text-[11px] text-sidebar-foreground/60 sm:p-4">
-        v1.0 · {lang.toUpperCase()}
+      <div className="flex items-center gap-2 border-t border-sidebar-border px-4 py-3 pb-[calc(0.75rem+env(safe-area-inset-bottom,0px))] text-[11px] font-medium text-sidebar-foreground/60 sm:px-5">
+        <span className="rounded-full border border-sidebar-border bg-sidebar-accent/50 px-2 py-0.5 font-bold text-sidebar-accent-foreground">v1.0</span>
+        <span>{lang.toUpperCase()}</span>
       </div>
     </div>
   );
@@ -463,7 +484,7 @@ export function Sidebar() {
   }
 
   return (
-    <aside className="hidden md:flex w-64 shrink-0 flex-col border-e border-sidebar-border bg-sidebar h-dvh sticky top-0">
+    <aside className="hidden md:flex w-[272px] shrink-0 flex-col border-e border-sidebar-border bg-sidebar h-dvh sticky top-0">
       <SidebarContent />
     </aside>
   );

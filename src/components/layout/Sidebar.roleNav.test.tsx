@@ -120,6 +120,26 @@ describe("role-tuned sidebar (rendered)", () => {
     expect(screen.queryByText("Oversight & Audits")).toBeNull();
   });
 
+  it("renders a visible icon chip on every nav link and section header", async () => {
+    state.role = "admin";
+    await mount();
+    openGroup("Care & Follow-ups");
+    const links = Array.from(document.querySelectorAll("nav a[href]"));
+    expect(links.length).toBeGreaterThan(10);
+    for (const link of links) {
+      const icon = link.querySelector("svg");
+      expect(icon, link.getAttribute("href") ?? "link").not.toBeNull();
+      // The chip is what keeps the glyph from dissolving into the light
+      // tenant surface: a bordered tile around an 18px icon.
+      expect(icon?.getAttribute("class")).toContain("size-[18px]");
+      expect(icon?.parentElement?.className).toContain("size-8");
+      expect(icon?.parentElement?.className).toContain("border");
+    }
+    for (const header of Array.from(document.querySelectorAll("nav button[aria-expanded]"))) {
+      expect(header.querySelector("svg"), header.textContent ?? "group").not.toBeNull();
+    }
+  });
+
   it("counts the approvals the desk owes inside the day list", async () => {
     state.pending = 3;
     await mount();

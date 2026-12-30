@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { AlertTriangle, CalendarPlus, CheckCircle2, Clock3, Download, Filter, LayoutGrid, ListChecks, MessageCircle, Phone, Plus, Search, Target, TrendingUp, UserRound, UserX, XCircle } from "lucide-react";
+import { AlertTriangle, CalendarPlus, CheckCircle2, ClipboardList, Clock3, Download, Filter, LayoutGrid, ListChecks, MessageCircle, Phone, Plus, Search, Target, TrendingUp, UserRound, UserX, XCircle } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -18,6 +18,9 @@ import { deskFailure } from "@/lib/deskFailure";
 import { localDateOnly } from "@/lib/localDate";
 import { buildSuppressionCsv } from "@/lib/leadSuppression";
 import { useAuthorization } from "@/lib/authz/useAuthorization";
+import { useUserRole } from "@/hooks/useUserRole";
+import { canViewReceptionFollowup } from "@/lib/receptionFollowup";
+import ReceptionFollowup from "@/pages/leads/ReceptionFollowup";
 import { buildWhatsAppLink } from "@/lib/whatsapp";
 import {
   hasNoNextStep,
@@ -123,7 +126,9 @@ export default function Leads() {
   const [newOpen, setNewOpen] = useState(false);
   const [form, setForm] = useState<NewLead>(INITIAL_FORM);
   const [saving, setSaving] = useState(false);
-  const [view, setView] = useState<"queue" | "board">("queue");
+  const [view, setView] = useState<"queue" | "board" | "followup">("queue");
+  const { roles } = useUserRole();
+  const canFollowup = canViewReceptionFollowup(roles);
   const [queueTab, setQueueTab] = useState<QueueTab>("due");
   const [lostReasons, setLostReasons] = useState<LostReason[]>([]);
   const [outcomeLead, setOutcomeLead] = useState<Lead | null>(null);
@@ -498,6 +503,7 @@ export default function Leads() {
         <div className="flex flex-wrap items-center gap-2">
           <Button variant={view === "queue" ? "default" : "outline"} size="sm" onClick={() => setView("queue")} className="gap-2"><ListChecks className="size-4" />{isArabic ? "طابوري" : "My queue"}</Button>
           <Button variant={view === "board" ? "default" : "outline"} size="sm" onClick={() => setView("board")} className="gap-2"><LayoutGrid className="size-4" />{isArabic ? "لوحة المراحل" : "Pipeline"}</Button>
+          {canFollowup ? <Button variant={view === "followup" ? "default" : "outline"} size="sm" onClick={() => setView("followup")} className="gap-2"><ClipboardList className="size-4" />{isArabic ? "متابعة الاستقبال" : "Reception follow-up"}</Button> : null}
           <Button variant="outline" onClick={() => navigate("/leads/analytics")} className="gap-2"><TrendingUp className="size-4" />{isArabic ? "التحليلات وKPI" : "Analytics & KPI"}</Button>
           {(canCreate || canEdit) ? <Button variant="outline" onClick={() => { setSuppressionForm({ phone: "", full_name: "", source: "manual", notes: "" }); setSuppressionOpen(true); }} className="gap-2"><UserX className="size-4" />{isArabic ? "رقم غير مهتم" : "Not interested"}</Button> : null}
           {canCreate ? <Button onClick={() => setNewOpen(true)} className="gap-2"><Plus className="size-4" />{isArabic ? "عميل محتمل جديد" : "New lead"}</Button> : null}
@@ -518,7 +524,7 @@ export default function Leads() {
         })}
       </div>
 
-      {queueAlert && (
+      {view !== "followup" && queueAlert && (
         <Card className={cn("p-4 shadow-sm", stats.overdue > 0 ? "border-destructive/40 bg-destructive/5" : "border-amber-500/40 bg-amber-500/10")}>
           <div className="flex flex-wrap items-center gap-3">
             <AlertTriangle className={cn("size-5 shrink-0", stats.overdue > 0 ? "text-destructive" : "text-amber-600")} />
@@ -545,6 +551,7 @@ export default function Leads() {
         </Card>
       )}
 
+      {view !== "followup" ? (
       <Card className="border-border/70 p-4 shadow-sm">
         <div className="flex flex-col gap-3 md:flex-row md:items-center">
           <div className="relative flex-1"><Search className="pointer-events-none absolute start-3 top-2.5 size-4 text-muted-foreground" /><Input className="ps-9" value={search} onChange={(event) => setSearch(event.target.value)} placeholder={isArabic ? "ابحث بالاسم أو الهاتف أو المصدر…" : "Search by name, phone, or source…"} /></div>
@@ -584,6 +591,7 @@ export default function Leads() {
           </div>
         ) : null}
       </Card>
+      ) : null}
 
       {view === "queue" && (
         <div className="flex items-center gap-2 overflow-x-auto pb-1">
@@ -602,9 +610,18 @@ export default function Leads() {
         </div>
       )}
 
-      {loading ? <Card className="p-10 text-center text-sm text-muted-foreground">{isArabic ? "جارٍ تحميل العملاء المحتملين…" : "Loading leads…"}</Card> : null}
-      {!loading && !currentBranchId ? <Card className="p-10 text-center text-sm text-muted-foreground">{isArabic ? "اختر فرعًا لعرض الـCRM" : "Choose a branch to view CRM"}</Card> : null}
-      {!loading && currentBranchId ? (view === "queue" ? (
+      {view !== "followup" && loading ? <Card className="p-10 text-center text-sm text-muted-foreground">{isArabic ? "جارٍ تحميل العملاء المحتملين…" : "Loading leads…"}</Card> : null}
+      {!currentBranchId ? <Card className="p-10 text-center text-sm text-muted-foreground">{isArabic ? "اختر فرعًا لعرض الـCRM" : "Choose a branch to view CRM"}</Card> : null}
+      {currentBranchId && view === "followup" && canFollowup ? (
+        <ReceptionFollowup
+          branchId={currentBranchId}
+          lang={lang}
+          stages={stages}
+          staff={staff}
+          onOpenLead={(leadId) => navigate(`/leads/${leadId}`)}
+        />
+      ) : null}
+      {!loading && currentBranchId && view !== "followup" ? (view === "queue" ? (
         <div className="space-y-3">
           {queueRows.length === 0 ? (
             <Card className="p-10 text-center text-sm text-muted-foreground">

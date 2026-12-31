@@ -41,7 +41,15 @@ const COPY: Record<string, { en: string; ar: string }> = {
     en: "The sign-in service is temporarily unavailable. Please try again shortly.",
     ar: "خدمة تسجيل الدخول غير متاحة مؤقتًا. حاول مرة أخرى بعد قليل.",
   },
+  login_transport_failed: {
+    en: "The connection dropped before sign-in finished. Check your internet, refresh the page, then try again.",
+    ar: "الاتصال وقع قبل ما الدخول يكمل. اتأكد من النت، حدّث الصفحة، وحاول تاني.",
+  },
 };
+
+/** Browser fetch failures surface as raw engine text ("Load failed" on
+ *  Safari, "Failed to fetch" on Chrome) and must never reach the screen. */
+const TRANSPORT_MESSAGE = /load failed|failed to fetch|networkerror|network request failed|fetch failed/i;
 
 /** Names the real failure instead of blaming the credentials. Codes that carry
  *  their own copy win; anything else keeps the caller's existing wording. */
@@ -49,7 +57,11 @@ export function identifierLoginErrorText(error: unknown, lang: "ar" | "en", fall
   const code = (error as { code?: string } | null)?.code;
   const copy = code ? COPY[code] : undefined;
   if (copy) return lang === "ar" ? copy.ar : copy.en;
-  if (fallback) return fallback;
   const message = (error as { message?: string } | null)?.message;
+  if (message && TRANSPORT_MESSAGE.test(message)) {
+    const transport = COPY.login_transport_failed;
+    return lang === "ar" ? transport.ar : transport.en;
+  }
+  if (fallback) return fallback;
   return message || (lang === "ar" ? "تعذر تسجيل الدخول. تحقق من بياناتك وحاول مرة أخرى." : DEFAULT_FAILURE);
 }

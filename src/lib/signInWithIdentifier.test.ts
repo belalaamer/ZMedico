@@ -60,6 +60,13 @@ describe("identifier login transport boundaries", () => {
     expect(result.error?.message).toBe("Invalid credentials");
     expect(identifierLoginErrorText(result.error, "ar", "بيانات الدخول غير صحيحة")).toBe("بيانات الدخول غير صحيحة");
   });
+  it("never shows raw browser transport text like Safari Load failed", () => {
+    for (const message of ["Load failed", "Failed to fetch", "NetworkError when attempting to fetch resource."]) {
+      expect(identifierLoginErrorText({ message }, "ar")).toContain("الاتصال وقع");
+      expect(identifierLoginErrorText({ message }, "en")).toContain("connection dropped");
+    }
+    expect(identifierLoginErrorText({ code: "login_transport_failed", message: "x" }, "ar")).toContain("الاتصال وقع");
+  });
   it("installs valid identifier tokens once", async () => {
     api.invoke.mockResolvedValue({ data: { access_token: "test-access", refresh_token: "test-refresh" }, error: null });
     const result = { data: { user: { id: "test-user" }, session: { user: { id: "test-user" } } }, error: null };
